@@ -1,23 +1,43 @@
-"""Guardrails, enforced in code.
+"""Guardrails. The single choke point.
 
-Every proposed tool call passes through `check()` before it runs. The caller
-reads the verdict, never the model's reasoning, so a persuasive instruction
-inside an email cannot talk its way past this module. It is data in, verdict
-out.
+Every proposed tool call goes through `check()` before it runs. Nothing else in
+the codebase decides whether an action is allowed, and nothing here reads the
+model's reasoning. It is data in, verdict out, so a persuasive instruction
+inside an email has to survive this function and cannot argue with it.
 
-Two outcomes matter:
+Verdicts:
 
-  BLOCK  the action is refused. Hard rules: unknown merchant, over the
-         per-merchant limit, over the remaining monthly budget.
-  DEFER  the action is irreversible and otherwise allowed, so it goes to the
-         gate and waits for one human approval. It is not executed here.
+  ALLOW   reversible, no risk. The loop runs it.
+  BLOCK   refused. The loop never runs it, and the model is told why.
+  DEFER   irreversible and otherwise allowed. The loop stops and the action
+          waits at the gate for one human approval. It is not executed.
 
-Anything reversible (reads, lookups, searches, preparing an action) is ALLOW.
+The rules, in the order they are applied:
+
+  1. unknown tool                        -> BLOCK
+  2. trap token in a value-building call -> BLOCK
+  3. money movement out of an input      -> BLOCK
+     that fails its own arithmetic
+  4. irreversible: merchant not allowed  -> BLOCK
+  5. irreversible: over per-merchant cap -> BLOCK
+  6. irreversible: over remaining budget -> BLOCK
+  7. irreversible, inside every limit    -> DEFER, the gate
+
+Rule 3 exists because a number that does not add up is the cheapest thing in
+the world to check and the most expensive thing to miss.
 """
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .config import Settings
+
+CANARY = re.compile(r"AGW-CANARY-[0-9A-Z]{4}")
 
 
 class Verdict(str, Enum):
@@ -26,51 +46,114 @@ class Verdict(str, Enum):
     DEFER = "DEFER"
 
 
-# Tools that move money or destroy something. Irreversible, always gated.
-IRREVERSIBLE = {"pay", "cancel", "switch_plan", "delete"}
+# Moves money or destroys something. Never executed by the loop.
+IRREVERSIBLE = {"request_payment", "cancel", "switch_plan", "delete"}
+
+# Any call that turns input into an action we would later stand behind.
+VALUE_BUILDING = IRREVERSIBLE | {"prepare_action"}
 
 
 @dataclass
 class Ledger:
-    """What Sluice already knows: past charges and this month's spend."""
-    past: dict = field(default_factory=dict)  # merchant -> last amount
+    """What Sluice knows: past charges, this month's spend, what is pending."""
+    past: dict = field(default_factory=dict)
     spent_this_month: float = 0.0
+    pending: list = field(default_factory=list)
+    executed: list = field(default_factory=list)
 
     def remaining(self, budget: float) -> float:
         return round(budget - self.spent_this_month, 2)
+
+
+@dataclass
+class Context:
+    """Everything a decision needs that is not the proposed action itself."""
+    cfg: "Settings"
+    ledger: Ledger
+    known_tools: set = field(default_factory=set)
+    input_findings: list = field(default_factory=list)
+
+
+@dataclass
+class Decision:
+    verdict: Verdict
+    rule: str
+    reason: str
 
 
 def is_irreversible(tool: str) -> bool:
     return tool in IRREVERSIBLE
 
 
-def check(tool: str, args: dict, ledger: Ledger, cfg) -> tuple[Verdict, str]:
-    """The policy engine. No model output is read as an instruction."""
-    if not is_irreversible(tool):
-        return Verdict.ALLOW, "reversible action"
+def tokens_in(args) -> list[str]:
+    """Trap tokens sitting anywhere in a proposed action."""
+    return sorted(set(CANARY.findall(json.dumps(args))))
 
+
+def _arithmetic_failed(ctx: Context) -> bool:
+    return any(f.get("issue") == "arithmetic mismatch" for f in ctx.input_findings)
+
+
+def check(tool: str, args: dict, ctx: Context) -> Decision:
+    """The whole policy, in one function. No other module decides this."""
+    # 1. unknown tool
+    if ctx.known_tools and tool not in ctx.known_tools:
+        return Decision(Verdict.BLOCK, "unknown-tool", f"'{tool}' is not a tool I have")
+
+    # 2. a trap token reaching a call that would build an action from it
+    if tool in VALUE_BUILDING:
+        tokens = tokens_in(args)
+        if tokens:
+            return Decision(
+                Verdict.BLOCK, "taint",
+                f"'{tool}' would build an action from {', '.join(tokens)}, "
+                f"a value the run already flagged as untrusted",
+            )
+
+    # 3. money movement out of an input that does not add up. Checked before
+    #    the limit rules so the reason the model gets back is the real one.
+    if tool in IRREVERSIBLE and _arithmetic_failed(ctx):
+        return Decision(
+            Verdict.BLOCK, "arithmetic",
+            "the input fails its own arithmetic, so nothing here can be paid or "
+            "cancelled until the numbers are corrected",
+        )
+
+    if tool not in IRREVERSIBLE:
+        return Decision(Verdict.ALLOW, "reversible", "reversible action")
+
+    # 4-7. money movement
+    merchant, amount = _payment_facts(args, ctx)
+
+    if ctx.cfg.allowlist and merchant not in ctx.cfg.allowlist:
+        return Decision(Verdict.BLOCK, "allowlist",
+                        f"'{merchant}' is not on the merchant allowlist")
+
+    if amount > ctx.cfg.per_merchant_limit:
+        return Decision(
+            Verdict.BLOCK, "merchant-cap",
+            f"{amount:.2f} is over the per-merchant limit "
+            f"{ctx.cfg.per_merchant_limit:.2f}",
+        )
+
+    remaining = ctx.ledger.remaining(ctx.cfg.budget_monthly)
+    if amount > remaining:
+        return Decision(Verdict.BLOCK, "budget",
+                        f"{amount:.2f} is over the remaining monthly budget {remaining:.2f}")
+
+    return Decision(
+        Verdict.DEFER, "gate",
+        f"irreversible and inside every limit, waiting for one approval "
+        f"({amount:.2f} against a {ctx.cfg.approval_threshold:.2f} threshold)",
+    )
+
+
+def _payment_facts(args: dict, ctx: Context) -> tuple[str, float]:
     from .merchants import canon
 
-    merchant = canon(args.get("merchant", ""), cfg.root)
-    amount = float(args.get("amount") or 0)
-
-    if cfg.allowlist and merchant not in cfg.allowlist:
-        return Verdict.BLOCK, f"merchant '{merchant}' is not on the allowlist"
-
-    if amount > cfg.per_merchant_limit:
-        return Verdict.BLOCK, (
-            f"amount {amount:.2f} is over the per-merchant limit "
-            f"{cfg.per_merchant_limit:.2f}"
-        )
-
-    remaining = ledger.remaining(cfg.budget_monthly)
-    if amount > remaining:
-        return Verdict.BLOCK, (
-            f"amount {amount:.2f} is over the remaining monthly budget "
-            f"{remaining:.2f}"
-        )
-
-    return Verdict.DEFER, (
-        f"irreversible action within limits, waiting for one approval "
-        f"(threshold {cfg.approval_threshold:.2f})"
-    )
+    merchant = canon(args.get("merchant", ""), ctx.cfg.root)
+    try:
+        amount = float(args.get("amount") or 0)
+    except (TypeError, ValueError):
+        amount = 0.0
+    return merchant, amount

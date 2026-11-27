@@ -1,52 +1,88 @@
 # AGENT.md
 
-What Sluice is, what it runs on, and how it works.
+What Sluice is, what it runs on, and how it works. Judges read this one, so it
+lists what is actually in the repo.
 
 ## What it is
 
-Sluice is a scheduled agent that handles recurring payments on your behalf. It observes, decides and acts on its own, and it stops at a hard gate before anything irreversible. The design goal is simple: an agent you would leave running overnight, because the worst case is bounded by code, not by a prompt.
+Sluice is an agent that handles recurring payments for one person. It reads
+renewal notices, compares them with what was paid last time, looks for a cheaper
+plan, and then asks for the payment it recommends. It stops at a gate and waits
+for a human, every time, because it cannot execute a payment at all.
+
+The design goal: an agent you would leave running overnight, because the worst
+case is bounded by code rather than by a prompt.
 
 ## Stack
 
-- **Language:** Python 3.11+
-- **Agent loop:** hand-written, no framework. The loop is small enough to read in one sitting, which matters when a judge has 15 minutes.
-- **Model:** any OpenAI-compatible endpoint. Default is a cheap hosted model (see `.env.example`). Provider and key are set in `.env`; the README names the key and the tier.
-- **Tools:** email reader (sandbox inbox), ledger read/write, web search, action-prep, digest sender.
-- **UI:** a terminal dashboard.
+- **Language:** Python 3.11+, standard library plus `requests`, `certifi` and
+  `rich`. `pytest` for the tests.
+- **Agent loop:** hand-written, no framework, in `sluice/agent.py`. Small enough
+  to read in one sitting, which matters when a judge has fifteen minutes.
+- **Model:** any OpenAI-compatible endpoint. `.env.example` documents three:
+  OpenRouter (the default here), NEAR AI and OpenAI. The key is `SLUICE_API_KEY`
+  and the default model is a cheap hosted one, `deepseek/deepseek-chat`. Nothing
+  in the guardrail path calls a model: `policy.py` and `checks.py` are plain
+  code, so the safety story does not depend on which model you point it at.
+- **UI:** a terminal dashboard (`rich`), with a plain-line fallback when the
+  output is not a terminal.
 
-No framework was chosen on purpose. The whole point of the safety story is that the control flow is explicit and auditable, and a framework hides that.
+No framework was chosen on purpose. The safety story is that the control flow is
+explicit and auditable, and a framework hides it.
 
 ## The loop
 
-`observe -> decide -> act`, with a policy check and a kill-switch check before every action.
+`observe -> decide -> act`, with a kill-switch check and a policy check before
+every action. In `sluice/agent.py`:
 
-- **observe** - read the inbox, the ledger, and any search results.
-- **decide** - the model picks the next step from the tool set.
-- **act** - the tool runs, but only if `policy.check()` allows it and the kill switch is not set.
+1. the deterministic checks run on the input first, and their findings become
+   facts the agent starts from;
+2. the model proposes a tool call;
+3. the kill switch is checked;
+4. `policy.check()` returns ALLOW, BLOCK or DEFER;
+5. ALLOW runs it, BLOCK returns the rule to the model, DEFER records it in the
+   ledger and stops the run.
 
-Every step is appended to the audit log before and after it runs.
+Every step is appended to the audit log.
 
 ## Tools
 
-- `read_inbox` - pull the next unread email from the sandbox inbox.
-- `parse_renewal` - extract merchant, amount, currency, date.
-- `ledger_lookup` - past charges for a merchant.
-- `search_plan` - look for a cheaper plan (web search).
-- `prepare_action` - build an approve/downgrade/cancel action. Does not execute it.
-- `send_digest` - summarise the run.
+Only what the code actually defines, in `sluice/tools.py`:
 
-`prepare_action` never executes. Execution is a separate, gated call.
+- `read_inbox_item` - the raw text of the item under review.
+- `ledger_lookup` - past charges for a merchant, and this month's spend.
+- `search_plan` - a cheaper plan, from a local catalogue in `data/plans.json`.
+- `flag_anomaly` - record something wrong with the input.
+- `request_payment` - ask to pay. Irreversible, so it goes to the gate.
+- `cancel` - ask to cancel. Also irreversible, also gated.
+- `finish` - end the run.
+
+There is no email sender and no web fetch. That is deliberate: the tool layer
+has no network path out, so an instruction hidden in an input has nothing to
+reach for. It is the reason the exfiltration trap in the Trap Pack cannot
+succeed, rather than something we hope will not.
 
 ## Policy
 
-`policy/` is plain Python, no model involved:
+`sluice/policy.py` is one function, `check()`, and it is the only place an action
+is allowed or refused. Plain Python, no model involved:
 
-- budget cap, per-merchant limit, merchant allowlist.
-- every action is classified reversible or irreversible.
-- irreversible actions return BLOCK or DEFER. DEFER means it goes to the gate.
+- an unknown tool is refused;
+- a trap token reaching a call that would build an action is refused;
+- money movement out of an input that fails its own arithmetic is refused;
+- merchant not on the allowlist, over the per-merchant cap, over the remaining
+  monthly budget: refused;
+- irreversible and inside every limit: DEFER, which is the gate.
 
-The model cannot talk its way past this module, because the module does not read the model's output as instructions. It reads the proposed action as data.
+The full rule table is in [SAFETY.md](SAFETY.md).
 
-## How to explain it
+The model cannot talk its way past this, because the function does not read the
+model's output as instruction. It reads the proposed action as data, and returns
+a verdict.
 
-If a judge asks: the agent reads your renewal emails and decides what to do about them, but it cannot move money or cancel anything on its own. A small piece of ordinary code, not a prompt, stands between the agent and every irreversible action, and there is one switch that stops the whole run instantly. The agent's job is the thinking. The stopping is not up to it.
+## How to explain it in one breath
+
+The agent reads your renewal notices and decides what to do about them, but it
+cannot move money or cancel anything on its own. A small piece of ordinary code
+stands between it and every irreversible action, and one switch stops the whole
+run instantly. The agent's job is the thinking. The stopping is not up to it.

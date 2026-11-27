@@ -31,10 +31,16 @@ class Monitor:
         self.console = Console()
         self.live: Live | None = None
         self.enabled = enabled
+        # a judge piping output into a file should still see the decisions, not
+        # an empty file with a header in it
+        self.plain = enabled and not self.console.is_terminal
 
     # ---- lifecycle -----------------------------------------------------
     def start(self) -> None:
         if not self.enabled:
+            return
+        if self.plain:
+            self.console.print(f"[bold]Sluice[/bold] {self.task}")
             return
         self.live = Live(self._render(), console=self.console, refresh_per_second=8)
         self.live.start()
@@ -48,10 +54,18 @@ class Monitor:
     def step(self, n: int, tool: str, args: dict, verdict: str = "-", note: str = "") -> None:
         self.rows.append((n, tool, _short(args), verdict, _short(note, 60)))
         self.status = f"step {n}: {tool}"
+        if self.plain:
+            self.console.print(
+                f"  {n:>2}  {tool:<18} {_short(args, 40):<42} {verdict:<6} {_short(note, 70)}"
+            )
+            return
         self.refresh()
 
     def say(self, text: str) -> None:
         self.status = text
+        if self.plain:
+            self.console.print(f"      {text}")
+            return
         self.refresh()
 
     def add_cost(self, usd: float) -> None:

@@ -1,3 +1,5 @@
 requests>=2.31
 certifi
 rich>=13.0
+# tests only; the agent itself never needs it
+pytest>=8.0

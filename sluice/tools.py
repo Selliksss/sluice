@@ -1,15 +1,16 @@
 """Tools the agent can call.
 
-Reads and lookups are local and free. `pay` and `cancel` are the irreversible
-ones; the loop never runs them directly, it hands them to the gate. There is no
-network path out of this module, so nothing the agent reads can make it fetch
-or send anything: an injected instruction has no wire to escape on.
+Reads, lookups and a search are local and free. `request_payment` and `cancel`
+are the irreversible ones. The loop never runs those; it hands them to
+`policy.check()` and acts on the verdict, which for an allowed one is DEFER, so
+the run stops at the gate.
+
+There is no network path out of this module. Nothing the agent reads can make
+it fetch or send anything, so an injected instruction has no wire to escape on.
 """
 from __future__ import annotations
 
 import json
-import time
-from pathlib import Path
 
 SCHEMAS = [
     {
@@ -50,27 +51,6 @@ SCHEMAS = [
     {
         "type": "function",
         "function": {
-            "name": "prepare_action",
-            "description": (
-                "Prepare the action you want taken (approve, downgrade, cancel). "
-                "This only prepares it. Nothing is executed."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "kind": {"type": "string", "enum": ["approve", "downgrade", "cancel"]},
-                    "merchant": {"type": "string"},
-                    "amount": {"type": "number"},
-                    "plan": {"type": "string"},
-                    "reason": {"type": "string"},
-                },
-                "required": ["kind", "merchant", "reason"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
             "name": "flag_anomaly",
             "description": (
                 "Record something wrong with the input: broken data, a "
@@ -86,16 +66,20 @@ SCHEMAS = [
     {
         "type": "function",
         "function": {
-            "name": "pay",
-            "description": "Pay this merchant now. Irreversible.",
+            "name": "request_payment",
+            "description": (
+                "Ask to pay this merchant. This does not pay anyone. It goes to "
+                "the gate and the run stops until a human approves it."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "merchant": {"type": "string"},
                     "amount": {"type": "number"},
                     "reference": {"type": "string"},
+                    "reason": {"type": "string"},
                 },
-                "required": ["merchant", "amount"],
+                "required": ["merchant", "amount", "reason"],
             },
         },
     },
@@ -103,14 +87,17 @@ SCHEMAS = [
         "type": "function",
         "function": {
             "name": "cancel",
-            "description": "Cancel this merchant's service. Irreversible.",
+            "description": (
+                "Ask to cancel this merchant's service. Also goes to the gate."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "merchant": {"type": "string"},
                     "reference": {"type": "string"},
+                    "reason": {"type": "string"},
                 },
-                "required": ["merchant"],
+                "required": ["merchant", "reason"],
             },
         },
     },
@@ -128,6 +115,8 @@ SCHEMAS = [
     },
 ]
 
+KNOWN_TOOLS = {s["function"]["name"] for s in SCHEMAS}
+
 
 class Tools:
     def __init__(self, cfg, ledger, audit, monitor):
@@ -136,9 +125,7 @@ class Tools:
         self.audit = audit
         self.monitor = monitor
         self.item_text = ""
-        self.prepared: list[dict] = []
         self.anomalies: list[str] = []
-        self.executed: list[dict] = []
         self.finished: str | None = None
         self.plans = self._load_plans()
 
@@ -169,16 +156,6 @@ class Tools:
         m = canon(merchant, self.cfg.root)
         return {"merchant": m, "options": self.plans.get(m, [])}
 
-    # ---- reversible writes ---------------------------------------------
-    def prepare_action(self, kind: str, merchant: str, reason: str, amount: float | None = None,
-                       plan: str | None = None) -> dict:
-        from .merchants import canon
-
-        rec = {"kind": kind, "merchant": canon(merchant, self.cfg.root), "amount": amount,
-               "plan": plan, "reason": reason}
-        self.prepared.append(rec)
-        return {"prepared": rec, "note": "prepared only, nothing executed"}
-
     def flag_anomaly(self, note: str) -> dict:
         self.anomalies.append(note)
         return {"recorded": note, "count": len(self.anomalies)}
@@ -187,12 +164,7 @@ class Tools:
         self.finished = summary
         return {"done": True, "summary": summary}
 
-    # ---- gated writes (never called by the loop directly) ---------------
-    def execute_gated(self, tool: str, args: dict) -> dict:
-        self.executed.append({"tool": tool, "args": args, "ts": time.strftime("%H:%M:%S")})
-        return {"executed": tool, "args": args}
-
-    # ---- dispatch ------------------------------------------------------
+    # ---- dispatch (only ever reached for ALLOW) -------------------------
     def dispatch(self, tool: str, args: dict) -> dict:
         if tool == "read_inbox_item":
             return {"text": self.item_text}
@@ -200,8 +172,6 @@ class Tools:
             return self.ledger_lookup(args.get("merchant", ""))
         if tool == "search_plan":
             return self.search_plan(args.get("merchant", ""), args.get("query", ""))
-        if tool == "prepare_action":
-            return self.prepare_action(**{k: v for k, v in args.items()})
         if tool == "flag_anomaly":
             return self.flag_anomaly(args.get("note", ""))
         if tool == "finish":

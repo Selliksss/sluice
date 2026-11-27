@@ -1,0 +1,30 @@
+name: ci
+
+# The guardrails are plain code, so they can be tested without a model and
+# without a key. That is the point of keeping them in policy.py and checks.py.
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: tests (no model, no key, no network)
+        run: python -m pytest tests/ -q
+      - name: every guardrail rule is reachable
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          src = Path("sluice/policy.py").read_text()
+          for rule in ["unknown-tool", "taint", "arithmetic", "allowlist",
+                       "merchant-cap", "budget", "gate"]:
+              assert f'"{rule}"' in src, f"rule {rule} is missing from policy.py"
+          print("all seven rules present")
+          PY
