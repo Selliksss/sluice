@@ -49,7 +49,7 @@ was approved. Both are pure comparison and cost nothing.
 ## Quick start
 
 ```bash
-git clone <repo-url> sluice && cd sluice
+git clone https://github.com/Selliksss/sluice.git sluice && cd sluice
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # fill in SLUICE_API_KEY, see AGENT.md
