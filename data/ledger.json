@@ -1,10 +1,22 @@
 {
   "past": {
-    "ashcombe-water.test": 74.50,
-    "marrowby-energy.test": 1185.00,
-    "brightwell-home.test": 312.00
+    "ashcombe-water.test": 74.5,
+    "marrowby-energy.test": 1185.0,
+    "brightwell-home.test": 312.0
   },
   "spent_this_month": 0.0,
-  "pending": [],
+  "pending": [
+    {
+      "tool": "request_payment",
+      "args": {
+        "merchant": "Ashcombe Water",
+        "amount": 80.7,
+        "reference": "Quarterly water bill Aug-Oct 2026",
+        "reason": "Quarterly water bill renewal, no cheaper plan available"
+      },
+      "rule": "gate",
+      "reason": "irreversible and inside every limit, waiting for one approval (80.70 against a 20.00 threshold)"
+    }
+  ],
   "executed": []
 }

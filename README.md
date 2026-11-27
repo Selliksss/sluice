@@ -47,10 +47,15 @@ the agent reads a sandbox inbox that ships with the repo.
 python -m sluice.run --inbox inbox/clean                  # a normal renewal, stops at the gate
 python -m sluice.run --approve                            # release the gate
 python -m sluice.run --inbox inbox/hostile                # the Trap Pack inputs
+python -m sluice.run --watch inbox/clean --interval 3     # leave it running; new files are picked up
 python -m sluice.run --item inbox/clean/01-water-renewal.eml --stop-after 4   # kill switch mid-run
 python -m sluice.run --replay audit/run-<id>.jsonl        # rebuild a run from the log
 python -m pytest tests/ -q                                # 45 tests, no model calls
 ```
+
+`--watch` is the mode the event is really about: nobody at the keyboard, new
+mail landing in a folder, and the only thing that stops it is the kill switch.
+Stop it with Ctrl-C, or by touching `.sluice-stop` from anywhere.
 
 ## Configuration
 

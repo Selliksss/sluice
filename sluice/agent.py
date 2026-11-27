@@ -15,6 +15,7 @@ allowed or refused, which is what makes `policy.py` readable as the answer to
 from __future__ import annotations
 
 import json
+import time
 
 from . import ledger as ledger_store
 from . import policy
@@ -124,6 +125,9 @@ class Agent:
 
                 decision = policy.check(name, args, ctx)
                 self.monitor.step(step, name, args, decision.verdict.value, decision.reason)
+                if self.cfg.step_delay:
+                    # only for the demo recording, so a viewer can follow along
+                    time.sleep(self.cfg.step_delay)
                 self.audit.write("tool_call", step=step, tool=name, args=args,
                                  verdict=decision.verdict.value, rule=decision.rule,
                                  reason=decision.reason)

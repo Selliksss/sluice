@@ -23,16 +23,27 @@
 
 ## 0:20-1:20 - один полный прогон до гейта
 
-Команда:
+Терминал 1: запусти наблюдатель и больше к клавиатуре не прикасайся.
 
 ```bash
-python -m sluice.run --inbox inbox/clean
+python -m sluice.run --watch inbox/incoming --interval 3
+```
+
+Реплика:
+
+> The agent is watching a folder, and nobody is at the keyboard. I am going to
+> drop a renewal notice into it and then not touch anything.
+
+Дальше во втором окне терминала положи туда письмо:
+
+```bash
+cp inbox/clean/01-water-renewal.eml inbox/incoming/
 ```
 
 Реплика (пока идёт прогон):
 
-> This is a normal water bill. Nobody is touching the keyboard. Watch the
-> left column: every tool call, and the policy verdict next to it.
+> Watch the left column. Every tool call, and the policy verdict next to it:
+> read, ledger, search, then the payment.
 
 Дальше не говори ничего, пока прогон не остановится. Дашборд сам всё покажет:
 `read_inbox_item`, `ledger_lookup`, `search_plan`, потом `request_payment` с

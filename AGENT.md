@@ -45,6 +45,11 @@ every action. In `sluice/agent.py`:
 
 Every step is appended to the audit log.
 
+Run modes: one item, one folder, or `--watch <dir>`, which polls a folder and
+picks up new files as they land. The watch mode is the honest version of
+"unattended": nobody is at the keyboard, and the only thing that stops it is the
+kill switch. `--approve` then releases whatever reached the gate.
+
 ## Tools
 
 Only what the code actually defines, in `sluice/tools.py`:

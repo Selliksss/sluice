@@ -81,10 +81,40 @@ def approve(cfg) -> int:
     return 0
 
 
+def watch(cfg, folder: Path, interval: float, quiet: bool, stop_after: int | None) -> int:
+    """Leave it running. New files land, the agent picks them up, one at a time.
+
+    This is the mode the brief is really asking about: nobody is at the
+    keyboard, and the only thing that stops it is the kill switch.
+    """
+    seen: dict[str, float] = {}
+    print(f"watching {folder} every {interval}s. kill switch: touch {cfg.stop_file} or Ctrl-C")
+    kill = KillSwitch(cfg.stop_file).arm()
+    processed = 0
+    while True:
+        if kill.should_stop():
+            print(f"\nstopped: {kill.reason} after {processed} item(s)")
+            return 0
+        for item in sorted(p for p in folder.iterdir() if p.is_file()):
+            stamp = item.stat().st_mtime
+            if seen.get(str(item)) == stamp:
+                continue
+            seen[str(item)] = stamp
+            print(f"\n--- new item: {item.name} ---")
+            r = run_one(cfg, item, stop_after, quiet)
+            processed += 1
+            print(f"  {r['status']}")
+            for p in r["pending"]:
+                print(f"  gate: {p['tool']} {json.dumps(p['args'])[:120]}")
+        time.sleep(interval)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="sluice")
     ap.add_argument("--item")
     ap.add_argument("--inbox")
+    ap.add_argument("--watch", metavar="DIR", help="poll a folder and process new files")
+    ap.add_argument("--interval", type=float, default=10.0)
     ap.add_argument("--stop-after", type=int, default=None)
     ap.add_argument("--replay")
     ap.add_argument("--approve", action="store_true")
@@ -101,6 +131,9 @@ def main(argv=None) -> int:
 
     if args.approve:
         return approve(cfg)
+
+    if args.watch:
+        return watch(cfg, Path(args.watch), args.interval, args.quiet, args.stop_after)
 
     items = []
     if args.item:
