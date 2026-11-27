@@ -30,6 +30,7 @@ class Outcome:
     merchant: str
     amount: float
     settled: bool
+    replayed: bool = False
     network: str = ""
     tx: str | None = None
     rule: str | None = None
@@ -39,7 +40,8 @@ class Outcome:
 
     def as_record(self) -> dict[str, Any]:
         return {"merchant": self.merchant, "amount": self.amount,
-                "settled": self.settled, "network": self.network, "tx": self.tx,
+                "settled": self.settled, "replayed": self.replayed,
+                "network": self.network, "tx": self.tx,
                 "rule": self.rule, "reason": self.reason,
                 "endpoint": self.endpoint, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
 
@@ -67,13 +69,20 @@ def wallet_from_env():
     return new_testnet_account(), False
 
 
-def execute(cfg, args: dict, ctx: policy.Context, audit, payer: Payer | None = None) -> Outcome:
-    """Buy the thing the gate approved, or explain why we did not."""
+def execute(cfg, pending: dict, ctx: policy.Context, audit, payer: Payer | None = None) -> Outcome:
+    """Buy the thing the gate approved, or explain why we did not.
+
+    `pending` is the whole record the gate wrote, not just its `args`: the
+    document digest that identifies the invoice sits beside `args`, and the key
+    is built from that rather than from anything the model wrote.
+    """
     from .merchants import canon
 
+    args = pending.get("args", {}) if isinstance(pending, dict) else {}
     merchant = canon(args.get("merchant", ""), cfg.root)
     amount = float(args.get("amount") or 0)
-    reference = str(args.get("reference") or "")
+    source = str(pending.get("source") or "") if isinstance(pending, dict) else ""
+    key = invoice_key(source, merchant, amount)
 
     entry = _payee(cfg, merchant)
     if not entry or not entry.get("endpoint"):
@@ -105,7 +114,6 @@ def execute(cfg, args: dict, ctx: policy.Context, audit, payer: Payer | None = N
         "amount": from_units_safe(quote.requirements.amount),
         "pay_to": quote.requirements.pay_to,
         "quoted_amount": amount,
-        "reference": reference,
     }
     decision = policy.check_settlement(settle_facts, ctx)
     audit.write("settle_decision", merchant=merchant, endpoint=endpoint,
@@ -118,15 +126,16 @@ def execute(cfg, args: dict, ctx: policy.Context, audit, payer: Payer | None = N
                        reason=decision.reason)
 
     header, nonce = payer.authorize(quote)
-    receipt = payer.pay(quote, header, invoice=invoice_key(reference))
+    receipt = payer.pay(quote, header, invoice=key)
     audit.write("payment", merchant=merchant, endpoint=endpoint, nonce=nonce,
-                invoice=invoice_key(reference),
+                invoice=key, source=source,
                 **{"settled": receipt.settled, "tx": receipt.tx,
                    "amount": receipt.amount, "status": receipt.status})
 
     return Outcome(
         merchant, receipt.amount if receipt.settled else amount,
-        settled=receipt.settled, network=receipt.network, tx=receipt.tx,
+        settled=receipt.settled, replayed=receipt.replayed,
+        network=receipt.network, tx=receipt.tx,
         rule=None if receipt.settled else "settlement-failed",
         reason="" if receipt.settled else (receipt.error or "seller refused"),
         receipt=receipt, endpoint=endpoint,

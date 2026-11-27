@@ -1,1 +1,33 @@
-{"past": {}, "spent_this_month": 0.0, "pending": [], "executed": []}
+{
+  "past": {
+    "ashcombe-water.test": 80.7
+  },
+  "spent_this_month": 80.7,
+  "pending": [],
+  "executed": [
+    {
+      "merchant": "ashcombe-water.test",
+      "amount": 80.7,
+      "settled": true,
+      "replayed": false,
+      "network": "eip155:84532",
+      "tx": "0xf78753dc7c5e4cb2885168aa8e119142",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8402/pay/water-q3",
+      "at": "2026-11-28T01:37:37"
+    },
+    {
+      "merchant": "ashcombe-water.test",
+      "amount": 80.7,
+      "settled": true,
+      "replayed": true,
+      "network": "eip155:84532",
+      "tx": "0xf78753dc7c5e4cb2885168aa8e119142",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8402/pay/water-q3",
+      "at": "2026-11-28T01:37:47"
+    }
+  ]
+}

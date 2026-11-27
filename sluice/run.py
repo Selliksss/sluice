@@ -69,8 +69,13 @@ def approve(cfg) -> int:
     print(f"releasing {len(ledger.pending)} pending action(s):")
 
     for p in ledger.pending:
-        outcome = payments.execute(cfg, p.get("args", {}), ctx, audit)
-        if outcome.settled:
+        outcome = payments.execute(cfg, p, ctx, audit)
+        if outcome.settled and outcome.replayed:
+            # Already paid. Same answer, no second charge, and it must not count
+            # against the budget either, or a retry silently eats the month.
+            print(f"  already   {outcome.merchant}  {outcome.amount:.2f}")
+            print(f"            this invoice was settled earlier; nothing moved")
+        elif outcome.settled:
             ledger.past[outcome.merchant] = outcome.amount
             ledger.spent_this_month = round(ledger.spent_this_month + outcome.amount, 2)
             print(f"  paid      {outcome.merchant}  {outcome.amount:.2f} "

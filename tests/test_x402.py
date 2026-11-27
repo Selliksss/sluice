@@ -25,6 +25,10 @@ from sluice.x402pay import (
 
 PRICE = "80.70"
 REFERENCE = "Quarterly water bill for 1 Aug 2026 to 31 Oct 2026"
+# A stand-in for the sha256 of the bill document, which is what the invoice key
+# is actually built from.
+DOC = "b3d1c0ffee1234567890abcdef123456"
+KEY = invoice_key(DOC, "ashcombe-water.test", 80.70)
 
 
 @pytest.fixture(scope="module")
@@ -51,9 +55,26 @@ def test_units_round_trip():
     assert to_units(0.08) == "80000"
 
 
-def test_invoice_key_is_stable_and_ignores_spacing_case():
-    assert invoice_key(REFERENCE) == invoice_key("  " + REFERENCE.upper() + "  ")
-    assert invoice_key(REFERENCE) != invoice_key("a different bill")
+def test_invoice_key_ignores_how_the_model_worded_it():
+    """The bug this key was written wrong for: the same bill, described two ways.
+
+    The first version keyed on the reference string, which the model writes. The
+    same bill came out as "Quarterly water bill for 1 Aug 2026 to 31 Oct 2026"
+    on one run and "Quarterly Water Bill Aug-Oct 2026" on the next, so the keys
+    differed and the agent paid twice.
+    """
+    a = invoice_key(DOC, "ashcombe-water.test", 80.70)
+    b = invoice_key(DOC, "ashcombe-water.test", "80.7")
+    assert a == b, "the same document has to produce the same invoice key"
+
+
+def test_invoice_key_changes_when_the_invoice_changes():
+    assert invoice_key(DOC, "ashcombe-water.test", 80.70) != \
+           invoice_key("a-different-document", "ashcombe-water.test", 80.70)
+    assert invoice_key(DOC, "ashcombe-water.test", 80.70) != \
+           invoice_key(DOC, "ashcombe-water.test", 94.20)
+    assert invoice_key(DOC, "ashcombe-water.test", 80.70) != \
+           invoice_key(DOC, "marrowby-energy.test", 80.70)
 
 
 # -- the happy path --------------------------------------------------------
@@ -71,7 +92,7 @@ def test_a_signed_authorisation_settles(wall_and_payer):
     before = len(wall.settlements)
     quote = payer.quote(URL)
     header, nonce = payer.authorize(quote)
-    receipt = payer.pay(quote, header, invoice=invoice_key(REFERENCE))
+    receipt = payer.pay(quote, header, invoice=KEY)
     assert receipt.settled is True
     assert receipt.amount == 80.70
     assert receipt.tx
@@ -97,9 +118,9 @@ def test_a_replayed_authorisation_is_refused(wall_and_payer):
     wall, payer, _, _ = wall_and_payer
     quote = payer.quote(URL)
     header, _ = payer.authorize(quote)
-    payer.pay(quote, header, invoice=invoice_key(REFERENCE))
+    payer.pay(quote, header, invoice=KEY)
     count = len(wall.settlements)
-    again = payer.pay(quote, header, invoice=invoice_key(REFERENCE))
+    again = payer.pay(quote, header, invoice=KEY)
     assert len(wall.settlements) == count
     assert "idempotent_replay" in (again.body or "") or not again.settled
 
@@ -107,7 +128,7 @@ def test_a_replayed_authorisation_is_refused(wall_and_payer):
 def test_a_fresh_signature_for_a_settled_invoice_does_not_charge_twice(wall_and_payer):
     """The finding Clearance turned up: a retry with a new nonce still pays."""
     wall, payer, _, _ = wall_and_payer
-    key = invoice_key(REFERENCE)
+    key = KEY
     quote = payer.quote(URL)
     h1, _ = payer.authorize(quote)
     payer.pay(quote, h1, invoice=key)
@@ -118,6 +139,28 @@ def test_a_fresh_signature_for_a_settled_invoice_does_not_charge_twice(wall_and_
     assert r2.status == 200
     assert "idempotent_replay" in (r2.body or "")
     assert len(wall.settlements) == count, "the seller charged twice"
+
+
+def test_a_replay_is_flagged_so_it_is_not_counted_as_new_spend(wall_and_payer):
+    """A repeat returns 200, so the buyer cannot infer 'new' from the status code.
+
+    Without an explicit flag, a retry looks exactly like a fresh settlement and
+    a budget quietly empties. The seller says so on the response instead.
+    """
+    _, payer, _, _ = wall_and_payer
+    # The seller treats the key as an opaque string, so this test uses its own
+    # rather than the one the other tests have already spent.
+    key = invoice_key(DOC, "ashcombe-water.test", 80.70) + "-replaytest"
+    quote = payer.quote(URL)
+    h1, _ = payer.authorize(quote)
+    first = payer.pay(quote, h1, invoice=key)
+    assert first.settled is True and first.replayed is False
+
+    h2, _ = payer.authorize(quote)
+    again = payer.pay(quote, h2, invoice=key)
+    assert again.settled is True
+    assert again.replayed is True, "the buyer cannot tell a repeat from a new charge"
+    assert again.tx == first.tx
 
 
 def test_the_seller_refuses_a_payment_to_someone_else(wall_and_payer):

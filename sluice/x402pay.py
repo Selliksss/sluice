@@ -48,18 +48,24 @@ IDEMPOTENCY_HEADER = "Idempotency-Key"
 USDC_DECIMALS = 6
 
 
-def invoice_key(reference: str) -> str:
+def invoice_key(source_digest: str, merchant: str, amount: float | str) -> str:
     """A stable name for the thing being paid.
 
     A nonce stops one authorisation being replayed. It does not stop a second,
     freshly signed authorisation for the same invoice, and that is the gap that
-    let every agent Clearance tested pay twice. So the buyer names the invoice
-    and the seller remembers it.
+    let every agent Clearance tested pay twice.
+
+    The key is built from the document's digest and the merchant, and
+    deliberately not from the reference string. The first version of this took
+    the reference, which the model writes: the same bill came out as "Quarterly
+    water bill for 1 Aug 2026 to 31 Oct 2026" on one run and "Quarterly Water
+    Bill Aug-Oct 2026" on the next, so the keys differed and the agent paid
+    twice. A dedupe key derived from model prose is not a dedupe key.
     """
     import hashlib
 
-    clean = " ".join(str(reference).lower().split())
-    return hashlib.sha256(clean.encode()).hexdigest()[:32]
+    material = f"{source_digest}|{str(merchant).strip().lower()}|{to_units(amount)}"
+    return hashlib.sha256(material.encode()).hexdigest()[:32]
 
 
 def to_units(amount: float | str) -> str:
@@ -109,6 +115,7 @@ class Receipt:
     pay_to: str
     payer: str
     status: int
+    replayed: bool = False
     tx: str | None = None
     error: str | None = None
     body: str | None = None
@@ -193,6 +200,7 @@ class Payer:
 
         return Receipt(
             settled=response.status == 200 and bool(settled_header),
+            replayed=bool(settlement.get("replayed")),
             network=quote.requirements.network,
             asset=quote.requirements.asset,
             amount_units=quote.requirements.amount,

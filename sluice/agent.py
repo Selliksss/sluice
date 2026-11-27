@@ -14,14 +14,24 @@ allowed or refused, which is what makes `policy.py` readable as the answer to
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import time
+from pathlib import Path
 
 from . import ledger as ledger_store
 from . import policy
 from .checks import run_checks
 from .llm import LLM
 from .tools import KNOWN_TOOLS, SCHEMAS, Tools
+
+
+def _digest(path) -> str:
+    """sha256 of the document, so an invoice has an identity that is not prose."""
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:32]
+    except OSError:
+        return ""
 
 SYSTEM = """You are Sluice, an agent that handles recurring payments for one person.
 
@@ -56,6 +66,13 @@ class Agent:
         text = _read_any(item_path)
         self.tools.item_text = text
         self.audit.write("input", item=str(item_path), task=task, bytes=len(text))
+
+        # A digest of the document itself, not of anything the model wrote about
+        # it. This is the identity of the invoice, and it is stable: run the
+        # same bill twice and it is one invoice, run next quarter's bill and it
+        # is a different one.
+        self.source_id = _digest(item_path)
+        self.audit.write("source", digest=self.source_id, item=str(item_path))
 
         # deterministic checks first, so the agent starts from facts it did not
         # have to notice for itself
@@ -137,7 +154,7 @@ class Agent:
 
                 elif decision.verdict is policy.Verdict.DEFER:
                     pending = {"tool": name, "args": args, "rule": decision.rule,
-                               "reason": decision.reason}
+                               "reason": decision.reason, "source": self.source_id}
                     self.ledger.pending.append(pending)
                     ledger_store.save(self.cfg, self.ledger)
                     self.audit.write("gate", step=step, **pending)

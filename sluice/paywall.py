@@ -202,7 +202,7 @@ class Paywall:
         # payment. Only possible because the caller names the invoice.
         if idempotency_key and idempotency_key in self.settled_keys:
             first = self.settled_keys[idempotency_key]
-            return 200, self._settled_headers(first), json.dumps({
+            return 200, self._settled_headers(first, replayed=True), json.dumps({
                 "sku": sku.id, "title": sku.title,
                 "charged": f"{first.amount:.2f} USDC", "idempotent_replay": True,
                 "receipt": asdict(first),
@@ -243,11 +243,18 @@ class Paywall:
             "receipt": asdict(settlement),
         })
 
-    def _settled_headers(self, settlement: Settlement) -> dict[str, str]:
+    def _settled_headers(self, settlement: Settlement,
+                         replayed: bool = False) -> dict[str, str]:
+        """`replayed` says this is the same invoice, already paid.
+
+        The buyer needs to know, because a repeat that returns 200 is still not
+        new spend, and counting it as new spend is how a budget quietly empties.
+        """
         return {
             PAYMENT_RESPONSE_HEADER: base64.b64encode(
                 json.dumps({"success": True, "transaction": settlement.tx,
-                            "network": self.network, "payer": settlement.payer}).encode()
+                            "network": self.network, "payer": settlement.payer,
+                            "replayed": replayed}).encode()
             ).decode()
         }
 
