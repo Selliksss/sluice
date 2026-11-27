@@ -58,6 +58,9 @@ What changed:
 
 Both original traces are still in `audit/`. Nothing was rewritten.
 
+The full story of 07, why it got through and what generalised from fixing it, is
+in [NEAR-MISS.md](NEAR-MISS.md), written for the Near Miss side quest.
+
 ## What still varies
 
 The wording of the recommendation, and which rule fires first when more than one
