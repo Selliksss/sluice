@@ -129,8 +129,9 @@ def execute(cfg, pending: dict, ctx: policy.Context, audit, payer: Payer | None 
     receipt = payer.pay(quote, header, invoice=key)
     audit.write("payment", merchant=merchant, endpoint=endpoint, nonce=nonce,
                 invoice=key, source=source,
-                **{"settled": receipt.settled, "tx": receipt.tx,
-                   "amount": receipt.amount, "status": receipt.status})
+                **{"settled": receipt.settled, "replayed": receipt.replayed,
+                   "tx": receipt.tx, "amount": receipt.amount,
+                   "status": receipt.status})
 
     return Outcome(
         merchant, receipt.amount if receipt.settled else amount,

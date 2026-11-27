@@ -6,3 +6,9 @@ __pycache__/
 
 # local ledger backups
 *.bak
+
+# Runtime output. Traces are written on every run, so new ones are ignored; the
+# handful the docs cite are committed already and stay that way. Run the demo as
+# much as you like without the working tree filling up with your own traces.
+audit/*.jsonl
+tests/last-run.json

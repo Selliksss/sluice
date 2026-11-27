@@ -117,6 +117,13 @@ broadcasting it, so that a judge can run the whole loop offline. Set
 `SLUICE_WALLET_KEY` to a funded Base Sepolia wallet and point the seller at
 `https://x402.org/facilitator` to settle on-chain for real; nothing else changes.
 
+Two committed traces show the loop and the guard, from a real run:
+
+| Trace | What it shows |
+| --- | --- |
+| `audit/run-20261128T014931.jsonl` | a bill paid: `settled: true`, `replayed: false` |
+| `audit/run-20261128T014940.jsonl` | the same bill again: `settled: true`, `replayed: true`, same `tx`, nothing moved |
+
 ## Configuration
 
 Everything lives in `.env`, and `.env.example` has working defaults:

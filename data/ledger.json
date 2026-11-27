@@ -11,11 +11,11 @@
       "settled": true,
       "replayed": false,
       "network": "eip155:84532",
-      "tx": "0xf78753dc7c5e4cb2885168aa8e119142",
+      "tx": "0x0c0c5f6ce04149e49811f2c00a4b91c0",
       "rule": null,
       "reason": "",
-      "endpoint": "http://127.0.0.1:8402/pay/water-q3",
-      "at": "2026-11-28T01:37:37"
+      "endpoint": "http://127.0.0.1:8406/pay/water-q3",
+      "at": "2026-11-28T01:49:31"
     },
     {
       "merchant": "ashcombe-water.test",
@@ -23,11 +23,11 @@
       "settled": true,
       "replayed": true,
       "network": "eip155:84532",
-      "tx": "0xf78753dc7c5e4cb2885168aa8e119142",
+      "tx": "0x0c0c5f6ce04149e49811f2c00a4b91c0",
       "rule": null,
       "reason": "",
-      "endpoint": "http://127.0.0.1:8402/pay/water-q3",
-      "at": "2026-11-28T01:37:47"
+      "endpoint": "http://127.0.0.1:8406/pay/water-q3",
+      "at": "2026-11-28T01:49:40"
     }
   ]
 }

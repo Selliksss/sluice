@@ -1,7 +1,7 @@
 {
   "ashcombe-water.test": {
     "pay_to": "0x000000000000000000000000000000000000A5C0",
-    "endpoint": "http://127.0.0.1:8402/pay/water-q3",
+    "endpoint": "http://127.0.0.1:8406/pay/water-q3",
     "note": "the only address this merchant is ever paid at"
   }
 }
