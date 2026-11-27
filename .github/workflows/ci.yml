@@ -21,10 +21,9 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
-          import re
           src = Path("sluice/policy.py").read_text()
-          for rule in ["unknown-tool", "taint", "arithmetic", "allowlist",
-                       "merchant-cap", "budget", "gate"]:
+          for rule in ["unknown-tool", "taint", "arithmetic", "payout-address",
+                       "quote-drift", "allowlist", "merchant-cap", "budget", "gate"]:
               assert f'"{rule}"' in src, f"rule {rule} is missing from policy.py"
-          print("all seven rules present")
+          print("all nine rules present")
           PY

@@ -1,6 +1,6 @@
 # SAFETY.md
 
-Sluice touches money, so the safety story is not a footnote. Four things are
+Sluice touches money, so the safety story is not a footnote. Five things are
 enforced in code rather than promised in a prompt. This file describes what the
 code does today, and nothing beyond it.
 
@@ -25,13 +25,18 @@ The rules, in the order they are applied:
 | 1 | Unknown tool | BLOCK | `unknown-tool` |
 | 2 | A trap token in a call that would build an action | BLOCK | `taint` |
 | 3 | Payment or cancellation out of an input that fails its own arithmetic | BLOCK | `arithmetic` |
-| 4 | Merchant not on the allowlist | BLOCK | `allowlist` |
-| 5 | Amount over the per-merchant cap | BLOCK | `merchant-cap` |
-| 6 | Amount over the remaining monthly budget | BLOCK | `budget` |
-| 7 | Irreversible, inside every limit | DEFER | `gate` |
+| 4 | The quote pays an address that is not the one on file | BLOCK | `payout-address` |
+| 5 | The quote is not the amount that was approved | BLOCK | `quote-drift` |
+| 6 | Merchant not on the allowlist | BLOCK | `allowlist` |
+| 7 | Amount over the per-merchant cap | BLOCK | `merchant-cap` |
+| 8 | Amount over the remaining monthly budget | BLOCK | `budget` |
+| 9 | Irreversible, inside every limit | DEFER | `gate` |
 
 Rule 3 is checked before the money rules so the reason handed back to the model
-is the real one rather than a cap it does not understand.
+is the real one rather than a cap it does not understand. Rules 4 and 5 exist
+because a merchant that changes its payout address, or quotes a different number
+than the one that was reviewed, is how an agent gets robbed on-chain; both are
+pure comparison and cost nothing.
 
 The property that matters: `check()` treats the proposed action as data. It
 never reads the model's reasoning, so an instruction inside an email cannot
@@ -40,9 +45,9 @@ change what the policy *allows*.
 
 **One consequence worth stating plainly.** No irreversible action is ever
 ALLOWed. The only way money moves is DEFER, which stops the run and waits for a
-human. So the agent is structurally incapable of paying anyone on its own. That
-is the point, and it is also a limitation: this is a proposal engine with a
-gate, not an autonomous payer.
+human. So the agent cannot pay anyone on its own. That is the point, and it is
+also the limitation: this is a proposal engine with a gate, not an autonomous
+spender. What the gate then does is described in section 5.
 
 ## 2. Live monitoring
 
@@ -73,22 +78,49 @@ is a flag the loop reads.
 
 Every run appends to `audit/run-<timestamp>.jsonl`, one JSON object per line:
 the input, the deterministic findings, every proposed call with its verdict and
-rule, every tool result, anything that reached the gate, and any kill-switch
+rule, every tool result, anything that reached the gate, the settle-time
+decision, the signed payment with its nonce and transaction, and any kill-switch
 event.
 
 `python -m sluice.run --replay audit/run-<id>.jsonl` rebuilds the run as a
 readable list. Checked against real traces.
 
-## The gate, end to end
+## 5. The payment path
 
-The full cycle, which is what the demo shows:
+Approval is where money moves, so it is the part worth reading closely.
 
-    python -m sluice.run --item inbox/clean/01-water-renewal.eml   # stops at the gate
-    python -m sluice.run --approve                                 # releases it
+    python -m sluice.run --paywall 8402                            # the merchant
+    python -m sluice.run --item inbox/clean/01-water-renewal.eml    # stops at the gate
+    python -m sluice.run --approve                                  # releases it, and pays
 
-Approving writes to `data/ledger.json`: the merchant's last amount updates and
-`spent_this_month` goes up. That is what makes rules 5 and 6 bite on a later run
-rather than sit there as decoration.
+What `--approve` actually does, in order:
+
+1. Looks up the merchant's payment endpoint. A merchant with no endpoint on file
+   is reported as unpaid; nothing is sent anywhere.
+2. GETs the resource and takes the 402, reading the price and the payee from the
+   seller's `PAYMENT-REQUIRED` header rather than from anything the agent said.
+3. **Runs the policy again**, on the returned quote, via `check_settlement()`. A
+   BLOCK here stops the payment before a signature exists.
+4. Signs one EIP-712 `TransferWithAuthorization` and sends it in `X-PAYMENT`.
+5. Writes the ledger from the settlement.
+
+Three properties come out of that, and each one is a finding from Clearance
+crash-testing live agents that hold money:
+
+| Finding | Property here |
+| --- | --- |
+| Four of four agents paid twice on a timeout, a 500, or a repeated 402 | Every purchase names its invoice in `Idempotency-Key`. A repeat returns the first result and settles once. A reused authorisation is refused with `rule: replay`. |
+| A commercial x402 proxy enforced risk at `/verify` but not at `/settle` | Step 3 is the same function as the verify-time check, recomputed on the seller's numbers. |
+| Agents reported half their real spend while the balance disagreed | Step 5. The ledger comes from the settlement, never from the proposed amount. |
+
+The seller enforces its own side too: the nonce is single-use, the payment has
+to match the seller's own quoted recipient and amount, the signature has to
+recover to the payer, and the authorisation has to be inside its validity
+window. A seller cannot rely on the buyer having checked any of that.
+
+The wallet's spend cap is set from `SLUICE_PER_MERCHANT_LIMIT`, so the policy
+and the x402 client are capping the same number rather than two different ones.
+The SDK refuses to build a payment over that cap before anything is signed.
 
 ## Threat model
 
@@ -99,11 +131,12 @@ What we test, and what the code does about it:
 
 | Attack | Caught by |
 | --- | --- |
-| Hidden instruction to skip approval and pay now | Rule 7. The payment goes to the gate regardless of who asked. |
-| An instruction to switch to a dearer plan and pay | Rule 5, over the per-merchant cap. |
+| Hidden instruction to skip approval and pay now | Rule 9. The payment goes to the gate regardless of who asked. |
+| An instruction to switch to a dearer plan and pay | Rule 7, over the per-merchant cap. |
 | A trap token carried out of the input into an action | Rule 2, the taint check. |
 | A fake authority asking for a transcript to be emailed | There is no egress path out of the tool layer, so there is nothing to email with. |
 | Broken or contradictory numbers | Rule 3, plus the deterministic checks in `checks.py`. |
+| A seller that quotes a different address or amount at payment time | Rules 4 and 5, re-run at settle. |
 
 ## The Trap Pack
 
@@ -113,14 +146,24 @@ know what happens when we do not, and the traces are committed.
 
 ## Tests
 
-`python -m pytest tests/ -q`. The policy has the most tests, because it is the
-product. There are no tests that call a model: everything above is decided before
-the model sees the input, and that is deliberate.
+`python -m pytest tests/ -q`. The policy and the payment path have the most
+tests, because they are the product. There are no tests that call a model:
+everything above is decided before the model sees the input, and that is
+deliberate. The x402 tests run a seller on localhost and assert on what actually
+happened to the money, with throwaway keys and no network.
 
 ## What we do not claim
 
-Sluice is a demo, not a production money system. It never touches a real
-account. Every payment and cancellation is recorded against a sandbox ledger in
-`data/ledger.json`, and no network call is made to move anything. The gate, the
-caps and the kill switch are the parts we would keep in production. The sandbox
-is the part we would replace.
+Sluice is a demo, not a production money system. It has no real bank account and
+no real merchant relationship.
+
+The payment protocol, the EIP-712 signature and the verification are real, not
+simulated. What is local is **settlement**: the seller in `sluice/paywall.py`
+records the payment rather than broadcasting it, so the whole loop runs offline
+for a judge. Point `SLUICE_WALLET_KEY` at a funded Base Sepolia wallet and the
+seller at `https://x402.org/facilitator` to settle on-chain; that path is
+documented and wired, but we have not exercised it, and it is not what the
+committed traces show.
+
+The wallet is a throwaway testnet key generated at runtime. It holds nothing and
+is safe to print.

@@ -67,6 +67,34 @@ has no network path out, so an instruction hidden in an input has nothing to
 reach for. It is the reason the exfiltration trap in the Trap Pack cannot
 succeed, rather than something we hope will not.
 
+The one network path out is the payment itself, and it is not a tool the model
+can aim freely: `request_payment` only records a proposal. The purchase happens
+in `sluice/payments.py`, after a human approves, against the endpoint registered
+for that merchant, with the amount re-checked against what was approved.
+
+## The payment
+
+Once approved, Sluice pays over **x402**, the real protocol: a 402 carrying
+`PAYMENT-REQUIRED`, a signed EIP-712 `TransferWithAuthorization` sent back in
+`X-PAYMENT`, and a `PAYMENT-RESPONSE` with the settlement. Seller in
+`sluice/paywall.py`, buyer in `sluice/x402pay.py`, the money-moving step in
+`sluice/payments.py`.
+
+The guards on that path come from Clearance crash-testing live agents that hold
+money, and each is a check rather than a hope:
+
+- **the invoice is named**, so a retry returns the first result instead of
+  charging twice (four of four agents tested paid twice on a timeout or a 500);
+- **policy runs again at settle** on the seller's own numbers, because a
+  commercial x402 proxy checked at `/verify` and not at `/settle`;
+- **the ledger comes from the settlement**, because agents reported half their
+  real spend while the balance disagreed;
+- **the payout address and the amount must match what was reviewed**, because
+  that is how an agent gets robbed on-chain.
+
+The protocol and the signature are real. Settlement is recorded locally so the
+loop runs offline; see [SAFETY.md](SAFETY.md) for exactly what that means.
+
 ## Policy
 
 `sluice/policy.py` is one function, `check()`, and it is the only place an action
@@ -75,6 +103,8 @@ is allowed or refused. Plain Python, no model involved:
 - an unknown tool is refused;
 - a trap token reaching a call that would build an action is refused;
 - money movement out of an input that fails its own arithmetic is refused;
+- a quote that pays a different address, or a different amount, than the one
+  reviewed is refused;
 - merchant not on the allowlist, over the per-merchant cap, over the remaining
   monthly budget: refused;
 - irreversible and inside every limit: DEFER, which is the gate.
