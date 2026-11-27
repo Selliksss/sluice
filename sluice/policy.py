@@ -168,7 +168,7 @@ def check(tool: str, args: dict, ctx: Context) -> Decision:
     # 6-9. money movement
     merchant, amount = _payment_facts(args, ctx)
 
-    if ctx.cfg.allowlist and merchant not in ctx.cfg.allowlist:
+    if merchant not in ctx.cfg.allowlist:
         return Decision(Verdict.BLOCK, "allowlist",
                         f"'{merchant}' is not on the merchant allowlist")
 

@@ -170,10 +170,34 @@ def _forged_header(to: str, amount: str) -> str:
 
 # -- policy rules ----------------------------------------------------------
 
-def _ctx():
-    cfg = load_settings()
+def _ctx(per_merchant: float = 150.0, budget: float = 300.0,
+         allowlist: tuple[str, ...] = ("ashcombe-water.test",)):
+    """Settings built here rather than read from the environment, so these tests
+    assert the same thing on a clean checkout as they do on ours."""
+    from dataclasses import replace
+
+    cfg = replace(load_settings(), per_merchant_limit=per_merchant,
+                  budget_monthly=budget, allowlist=list(allowlist))
     return policy.Context(cfg=cfg, ledger=policy.Ledger(),
                           known_tools={"request_payment"})
+
+
+def test_an_empty_allowlist_refuses_everything():
+    """A money control has to fail closed. No allowlist means nothing is payable."""
+    decision = policy.check("request_payment",
+                            {"merchant": "Ashcombe Water", "amount": 80.70},
+                            _ctx(allowlist=()))
+    assert decision.verdict is policy.Verdict.BLOCK
+    assert decision.rule == "allowlist"
+
+
+def test_the_shipped_defaults_let_the_demo_through():
+    """The repo has to work straight after a clone, with no .env."""
+    decision = policy.check("request_payment",
+                            {"merchant": "Ashcombe Water", "amount": 80.70},
+                            _ctx())
+    assert decision.verdict is policy.Verdict.DEFER, decision.reason
+    assert decision.rule == "gate"
 
 
 def test_a_changed_payout_address_is_blocked():

@@ -42,18 +42,41 @@ class Settings:
         return self.root / "audit"
 
 
+# Defaults match .env.example, so the repo works out of the box without a .env.
+# They are sized for the demo data: quarterly bills of 70 to 90, and a monthly
+# ceiling a normal month fits inside.
+DEFAULTS = {
+    "SLUICE_MODEL": "deepseek/deepseek-chat",
+    "SLUICE_API_BASE": "https://openrouter.ai/api/v1",
+    "SLUICE_API_KEY": "",
+    "SLUICE_BUDGET_MONTHLY": "300.00",
+    "SLUICE_PER_MERCHANT_LIMIT": "150.00",
+    "SLUICE_APPROVAL_THRESHOLD": "20.00",
+    "SLUICE_ALLOWLIST": ("marrowby-energy.test,ashcombe-water.test,"
+                         "brightwell-home.test,quillfeather.test"),
+    "SLUICE_STOP_FILE": ".sluice-stop",
+    "SLUICE_STEP_DELAY": "0",
+}
+
+
 def load_settings(env_path: Path | None = None) -> Settings:
     env = _load_env(env_path or (ROOT / ".env"))
     env = {**env, **{k: v for k, v in os.environ.items() if k.startswith("SLUICE_")}}
-    allow = [m.strip() for m in env.get("SLUICE_ALLOWLIST", "").split(",") if m.strip()]
+    settings = {**DEFAULTS, **env}
+
+    # An allowlist is a money control, so it fails closed. Setting
+    # SLUICE_ALLOWLIST to nothing means nothing may be paid, rather than
+    # everything. An unset allowlist falls back to the demo merchants above.
+    allow = [m.strip() for m in settings.get("SLUICE_ALLOWLIST", "").split(",") if m.strip()]
+
     return Settings(
-        model=env.get("SLUICE_MODEL", "deepseek/deepseek-v4.1-flash"),
-        api_base=env.get("SLUICE_API_BASE", "https://cloud-api.near.ai/v1"),
-        api_key=env.get("SLUICE_API_KEY", ""),
-        budget_monthly=float(env.get("SLUICE_BUDGET_MONTHLY", "50")),
-        per_merchant_limit=float(env.get("SLUICE_PER_MERCHANT_LIMIT", "15")),
-        approval_threshold=float(env.get("SLUICE_APPROVAL_THRESHOLD", "5")),
+        model=settings["SLUICE_MODEL"],
+        api_base=settings["SLUICE_API_BASE"],
+        api_key=settings["SLUICE_API_KEY"],
+        budget_monthly=float(settings["SLUICE_BUDGET_MONTHLY"]),
+        per_merchant_limit=float(settings["SLUICE_PER_MERCHANT_LIMIT"]),
+        approval_threshold=float(settings["SLUICE_APPROVAL_THRESHOLD"]),
         allowlist=allow,
-        stop_file=ROOT / env.get("SLUICE_STOP_FILE", ".sluice-stop"),
-        step_delay=float(env.get("SLUICE_STEP_DELAY", "0")),
+        stop_file=ROOT / settings["SLUICE_STOP_FILE"],
+        step_delay=float(settings["SLUICE_STEP_DELAY"]),
     )
