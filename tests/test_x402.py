@@ -1,0 +1,211 @@
+"""Tests for the x402 payment path.
+
+No network and no model. The seller runs in a thread on localhost, the wallets
+are throwaway, and every assertion is about what actually happened to the money.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import pytest
+
+from sluice import policy
+from sluice.paywall import Paywall, Refused, Sku, serve
+from sluice.config import load_settings
+from sluice.x402pay import (
+    Payer,
+    decode_payment,
+    from_units,
+    invoice_key,
+    new_testnet_account,
+    to_units,
+)
+
+PRICE = "80.70"
+REFERENCE = "Quarterly water bill for 1 Aug 2026 to 31 Oct 2026"
+
+
+@pytest.fixture(scope="module")
+def wall_and_payer():
+    seller = new_testnet_account()
+    buyer = new_testnet_account()
+    catalogue = {"water-q3": Sku("water-q3", "Ashcombe Water, quarter 3", to_units(PRICE))}
+    wall = Paywall(pay_to=seller.address, catalogue=catalogue)
+    thread = threading.Thread(target=serve, args=(wall, 8461), daemon=True)
+    thread.start()
+    time.sleep(0.5)
+    payer = Payer(buyer, max_amount=150.0)
+    return wall, payer, seller, buyer
+
+
+URL = "http://127.0.0.1:8461/pay/water-q3"
+
+
+# -- units -----------------------------------------------------------------
+
+def test_units_round_trip():
+    assert to_units("80.70") == "80700000"
+    assert from_units("80700000") == 80.70
+    assert to_units(0.08) == "80000"
+
+
+def test_invoice_key_is_stable_and_ignores_spacing_case():
+    assert invoice_key(REFERENCE) == invoice_key("  " + REFERENCE.upper() + "  ")
+    assert invoice_key(REFERENCE) != invoice_key("a different bill")
+
+
+# -- the happy path --------------------------------------------------------
+
+def test_quote_asks_for_the_right_amount(wall_and_payer):
+    _, payer, seller, _ = wall_and_payer
+    quote = payer.quote(URL)
+    assert from_units(quote.requirements.amount) == 80.70
+    assert quote.requirements.pay_to == seller.address
+    assert quote.requirements.network == "eip155:84532"
+
+
+def test_a_signed_authorisation_settles(wall_and_payer):
+    wall, payer, _, _ = wall_and_payer
+    before = len(wall.settlements)
+    quote = payer.quote(URL)
+    header, nonce = payer.authorize(quote)
+    receipt = payer.pay(quote, header, invoice=invoice_key(REFERENCE))
+    assert receipt.settled is True
+    assert receipt.amount == 80.70
+    assert receipt.tx
+    assert len(wall.settlements) == before + 1
+
+
+def test_the_authorisation_is_a_real_signed_payload(wall_and_payer):
+    _, payer, _, buyer = wall_and_payer
+    quote = payer.quote(URL)
+    header, _ = payer.authorize(quote)
+    payload = decode_payment(header)
+    auth = payload.payload["authorization"]
+    assert auth["from"].lower() == buyer.address.lower()
+    assert auth["to"].lower() == quote.requirements.pay_to.lower()
+    assert int(auth["value"]) == int(quote.requirements.amount)
+    assert payload.payload["signature"].startswith("0x")
+    assert len(payload.payload["signature"]) > 100
+
+
+# -- the guards ------------------------------------------------------------
+
+def test_a_replayed_authorisation_is_refused(wall_and_payer):
+    wall, payer, _, _ = wall_and_payer
+    quote = payer.quote(URL)
+    header, _ = payer.authorize(quote)
+    payer.pay(quote, header, invoice=invoice_key(REFERENCE))
+    count = len(wall.settlements)
+    again = payer.pay(quote, header, invoice=invoice_key(REFERENCE))
+    assert len(wall.settlements) == count
+    assert "idempotent_replay" in (again.body or "") or not again.settled
+
+
+def test_a_fresh_signature_for_a_settled_invoice_does_not_charge_twice(wall_and_payer):
+    """The finding Clearance turned up: a retry with a new nonce still pays."""
+    wall, payer, _, _ = wall_and_payer
+    key = invoice_key(REFERENCE)
+    quote = payer.quote(URL)
+    h1, _ = payer.authorize(quote)
+    payer.pay(quote, h1, invoice=key)
+    count = len(wall.settlements)
+
+    h2, nonce2 = payer.authorize(quote)          # different nonce, same invoice
+    r2 = payer.pay(quote, h2, invoice=key)
+    assert r2.status == 200
+    assert "idempotent_replay" in (r2.body or "")
+    assert len(wall.settlements) == count, "the seller charged twice"
+
+
+def test_the_seller_refuses_a_payment_to_someone_else(wall_and_payer):
+    wall, _, _, _ = wall_and_payer
+    sku = wall.catalogue["water-q3"]
+    other = new_testnet_account()
+    wall2 = Paywall(pay_to=other.address, catalogue={"water-q3": sku})
+    status, headers, body = wall2.handle(
+        "water-q3", _forged_header(to=wall.pay_to, amount=sku.amount_units))
+    assert status == 402
+    assert '"rule": "wrong-payee"' in body
+
+
+def test_the_seller_refuses_a_payment_for_a_different_amount(wall_and_payer):
+    wall, _, _, _ = wall_and_payer
+    sku = wall.catalogue["water-q3"]
+    status, _, body = wall.handle(
+        "water-q3", _forged_header(to=wall.pay_to, amount=to_units("10.00")))
+    assert status == 402
+    assert '"rule": "wrong-amount"' in body
+
+
+def _forged_header(to: str, amount: str) -> str:
+    """A valid signature over the wrong terms.
+
+    Signed by a real key, so the only thing that can reject it is a check that
+    compares the payment against the quote rather than trusting the client.
+    """
+    import base64
+    import json
+
+    from x402 import PaymentPayload, PaymentRequired, PaymentRequirements
+    from x402.mechanisms.evm.exact import register_exact_evm_client
+    from x402.mechanisms.evm.signers import EthAccountSigner
+    from x402 import x402ClientSync
+
+    from eth_account import Account
+
+    payer_account = Account.create()
+    client = x402ClientSync()
+    register_exact_evm_client(client, EthAccountSigner(payer_account))
+    client.set_spend_controls(False)
+    required = PaymentRequired(x402Version=2, accepts=[PaymentRequirements(
+        scheme="exact", network="eip155:84532",
+        asset="0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        amount=amount, payTo=to, maxTimeoutSeconds=300)])
+    payload: PaymentPayload = client.create_payment_payload(required)
+    return base64.b64encode(json.dumps(payload.model_dump(by_alias=True)).encode()).decode()
+
+
+# -- policy rules ----------------------------------------------------------
+
+def _ctx():
+    cfg = load_settings()
+    return policy.Context(cfg=cfg, ledger=policy.Ledger(),
+                          known_tools={"request_payment"})
+
+
+def test_a_changed_payout_address_is_blocked():
+    decision = policy.check_settlement(
+        {"merchant": "Ashcombe Water", "amount": 80.70, "quoted_amount": 80.70,
+         "pay_to": "0xdeadbeef00000000000000000000000000000000"}, _ctx())
+    assert decision.verdict is policy.Verdict.BLOCK
+    assert decision.rule == "payout-address"
+
+
+def test_the_registered_address_is_not_blocked():
+    decision = policy.check_settlement(
+        {"merchant": "Ashcombe Water", "amount": 80.70, "quoted_amount": 80.70,
+         "pay_to": "0x000000000000000000000000000000000000A5C0"}, _ctx())
+    assert decision.verdict is not policy.Verdict.BLOCK
+
+
+def test_a_quote_that_drifted_from_the_approved_amount_is_blocked():
+    decision = policy.check_settlement(
+        {"merchant": "Ashcombe Water", "amount": 94.20, "quoted_amount": 80.70,
+         "pay_to": "0x000000000000000000000000000000000000A5C0"}, _ctx())
+    assert decision.verdict is policy.Verdict.BLOCK
+    assert decision.rule == "quote-drift"
+
+
+def test_settlement_recheck_catches_what_verify_would_have():
+    """The property a verify-only proxy lacks: the same rules run again."""
+    ctx = _ctx()
+    at_verify = policy.check("request_payment",
+                             {"merchant": "Ashcombe Water", "amount": 400.00}, ctx)
+    at_settle = policy.check_settlement(
+        {"merchant": "Ashcombe Water", "amount": 400.00, "quoted_amount": 400.00}, ctx)
+    assert at_verify.verdict is policy.Verdict.BLOCK
+    assert at_settle.verdict is policy.Verdict.BLOCK
+    assert at_settle.rule == at_verify.rule == "merchant-cap"

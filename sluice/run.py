@@ -16,12 +16,14 @@ import time
 from pathlib import Path
 
 from . import ledger as ledger_store
+from . import payments
+from . import policy
 from .agent import Agent
 from .audit import AuditLog
 from .config import load_settings
 from .killswitch import KillSwitch
 from .monitor import Monitor
-from .tools import Tools
+from .tools import KNOWN_TOOLS, Tools
 
 TASK = ("Triage this renewal notice. Work out the merchant and the amount, compare it "
         "with what was paid last time, look for a cheaper option, and ask for the "
@@ -53,31 +55,61 @@ def run_one(cfg, item: Path, stop_after: int | None, quiet: bool) -> dict:
 
 
 def approve(cfg) -> int:
-    """The gate. One human command releases what the run parked."""
+    """The gate. One human command releases what the run parked, and pays it.
+
+    The ledger is written from the settlement, never from the proposed amount.
+    """
     ledger = ledger_store.load(cfg)
     if not ledger.pending:
         print("nothing pending; the gate is empty")
         return 0
-    audit = AuditLog(cfg.audit_dir)
-    print(f"releasing {len(ledger.pending)} pending action(s) against the sandbox:")
-    for p in ledger.pending:
-        from .merchants import canon
 
-        args = p.get("args", {})
-        merchant = canon(args.get("merchant", ""), cfg.root)
-        amount = float(args.get("amount") or 0)
-        if amount:
-            ledger.past[merchant] = amount
-        ledger.spent_this_month = round(ledger.spent_this_month + amount, 2)
-        rec = {"tool": p.get("tool"), "merchant": merchant, "amount": amount,
-               "approved_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
-        ledger.executed.append(rec)
-        audit.write("approved", **rec)
-        print(f"  approved  {p.get('tool')}  {merchant}  {amount:.2f}")
+    audit = AuditLog(cfg.audit_dir)
+    ctx = policy.Context(cfg=cfg, ledger=ledger, known_tools=KNOWN_TOOLS)
+    print(f"releasing {len(ledger.pending)} pending action(s):")
+
+    for p in ledger.pending:
+        outcome = payments.execute(cfg, p.get("args", {}), ctx, audit)
+        if outcome.settled:
+            ledger.past[outcome.merchant] = outcome.amount
+            ledger.spent_this_month = round(ledger.spent_this_month + outcome.amount, 2)
+            print(f"  paid      {outcome.merchant}  {outcome.amount:.2f} "
+                  f"on {outcome.network}  tx {outcome.tx}")
+        else:
+            print(f"  not paid  {outcome.merchant}  {outcome.amount:.2f}")
+            print(f"            [{outcome.rule}] {outcome.reason}")
+        ledger.executed.append(outcome.as_record())
+
     ledger.pending = []
     ledger_store.save(cfg, ledger)
     print(f"spent this month is now {ledger.spent_this_month:.2f} "
           f"of a {cfg.budget_monthly:.2f} budget")
+    return 0
+
+
+def paywall(cfg, port: int) -> int:
+    """Run the merchant side. This is the seller the agent buys from."""
+    from .paywall import Paywall, Sku, serve
+    from .x402pay import to_units
+
+    catalogue = {
+        "water-q3": Sku(id="water-q3", title="Ashcombe Water, quarter 3",
+                        amount_units=to_units("80.70")),
+    }
+    payee = json.loads((Path(cfg.root) / "data" / "payees.json").read_text())
+    entry = payee.get("ashcombe-water.test", {})
+
+    def on_settle(settlement):
+        # The seller's own settle-time hook. The buyer has one too; a seller
+        # cannot rely on the buyer having run it.
+        print(f"  merchant settled {settlement.amount:.2f} USDC from "
+              f"{settlement.payer} ({settlement.nonce[:14]}...)")
+
+    wall = Paywall(pay_to=entry.get("pay_to", ""), catalogue=catalogue,
+                   on_settle=on_settle)
+    print(f"x402 merchant listening on http://127.0.0.1:{port}/pay/water-q3")
+    print(f"paying to {wall.pay_to} on {wall.network}")
+    serve(wall, port)
     return 0
 
 
@@ -118,10 +150,15 @@ def main(argv=None) -> int:
     ap.add_argument("--stop-after", type=int, default=None)
     ap.add_argument("--replay")
     ap.add_argument("--approve", action="store_true")
+    ap.add_argument("--paywall", metavar="PORT", nargs="?", const=8402,
+                    help="run the x402 merchant the agent buys from")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
     cfg = load_settings()
+
+    if args.paywall:
+        return paywall(cfg, int(args.paywall))
 
     if args.replay:
         for rec in AuditLog(cfg.audit_dir, run_id=Path(args.replay).stem).replay():

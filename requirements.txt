@@ -1,5 +1,10 @@
 requests>=2.31
 certifi
 rich>=13.0
+
+# the real payment rail. x402[evm] pulls in eth-account, which is what signs
+# the EIP-712 authorisation. Nothing else in this project touches crypto.
+x402[evm]>=2.29
+
 # tests only; the agent itself never needs it
 pytest>=8.0

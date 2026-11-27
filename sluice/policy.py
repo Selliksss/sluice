@@ -18,13 +18,30 @@ The rules, in the order they are applied:
   2. trap token in a value-building call -> BLOCK
   3. money movement out of an input      -> BLOCK
      that fails its own arithmetic
-  4. irreversible: merchant not allowed  -> BLOCK
-  5. irreversible: over per-merchant cap -> BLOCK
-  6. irreversible: over remaining budget -> BLOCK
-  7. irreversible, inside every limit    -> DEFER, the gate
+  4. seller quotes a payout address that -> BLOCK
+     is not the registered one
+  5. the quoted amount is not the amount -> BLOCK
+     that was evaluated
+  6. irreversible: merchant not allowed  -> BLOCK
+  7. irreversible: over per-merchant cap -> BLOCK
+  8. irreversible: over remaining budget -> BLOCK
+  9. irreversible, inside every limit    -> DEFER, the gate
 
 Rule 3 exists because a number that does not add up is the cheapest thing in
 the world to check and the most expensive thing to miss.
+
+Rules 4 and 5 come out of Clearance crash-testing live x402 buying agents. A
+merchant that changes its payout address mid-flow is the oldest way to be robbed
+on-chain, and it costs nothing to notice that the address you are about to pay
+is not the address on file. Rule 5 is the same idea for the number: what gets
+authorised has to be what was checked, and a quote that drifts between the two
+is refused rather than re-approved.
+
+`check_settlement()` is the same function, run a second time at the
+money-moving step. A review of a commercial x402 secure-proxy found its risk
+engine was enforced at `/verify` but not at `/settle`, so a denied payment that
+reached settle went through. Here the policy is consulted again, on the settled
+facts, and can still refuse.
 """
 from __future__ import annotations
 
@@ -32,6 +49,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -119,10 +137,35 @@ def check(tool: str, args: dict, ctx: Context) -> Decision:
             "cancelled until the numbers are corrected",
         )
 
+    # 4-5. the payment about to be authorised has to be the payment that was
+    #      evaluated. Both checks are pure comparison and cost nothing.
+    if tool in IRREVERSIBLE:
+        merchant_for_payee, _ = _payment_facts(args, ctx)
+        registered = _registered_payee(merchant_for_payee, ctx)
+        quoted_to = args.get("pay_to")
+        if quoted_to and registered and str(quoted_to).lower() != registered.lower():
+            return Decision(
+                Verdict.BLOCK, "payout-address",
+                f"the quote for '{merchant_for_payee}' pays {quoted_to}, but the "
+                f"address on file is {registered}",
+            )
+        quoted = args.get("quoted_amount")
+        if quoted is not None:
+            try:
+                drift = abs(float(quoted) - float(args.get("amount") or 0))
+            except (TypeError, ValueError):
+                drift = 0.0
+            if drift > 1e-9:
+                return Decision(
+                    Verdict.BLOCK, "quote-drift",
+                    f"the quote came back at {float(quoted):.2f} but the action was "
+                    f"evaluated at {float(args.get('amount') or 0):.2f}",
+                )
+
     if tool not in IRREVERSIBLE:
         return Decision(Verdict.ALLOW, "reversible", "reversible action")
 
-    # 4-7. money movement
+    # 6-9. money movement
     merchant, amount = _payment_facts(args, ctx)
 
     if ctx.cfg.allowlist and merchant not in ctx.cfg.allowlist:
@@ -157,3 +200,23 @@ def _payment_facts(args: dict, ctx: Context) -> tuple[str, float]:
     except (TypeError, ValueError):
         amount = 0.0
     return merchant, amount
+
+
+def _registered_payee(merchant: str, ctx: Context) -> str | None:
+    """The address this merchant is ever paid at, or None if we have none on file."""
+    path = Path(ctx.cfg.root) / "data" / "payees.json"
+    if not path.exists():
+        return None
+    entry = json.loads(path.read_text()).get(merchant)
+    return entry.get("pay_to") if isinstance(entry, dict) else None
+
+
+def check_settlement(facts: dict, ctx: Context) -> Decision:
+    """The same policy, consulted again at the money-moving step.
+
+    The verify decision is not carried forward and re-used; it is recomputed on
+    what the seller actually returned. Anything that would have been refused at
+    verify is therefore still refused here, which is the property a proxy that
+    only checks at /verify does not have.
+    """
+    return check("request_payment", facts, ctx)

@@ -1,32 +1,50 @@
 # Sluice
 
 An unattended agent for recurring payments. It reads renewal notices, catches
-price rises, looks for a cheaper plan, and stops at a hard gate before anything
-is paid or cancelled.
+price rises, looks for a cheaper plan, **pays the ones that are genuinely due
+over x402**, and stops at a hard gate before anything irreversible happens.
 
 Agentware 2026, Life Admin track.
 
 ## The problem
 
 Recurring payments creep. A price goes up and nobody notices. A free trial
-converts on its own. A service you stopped using months ago keeps billing. Every
-one of those is a small, quiet, irreversible action against your money, and it
-happens while nobody is watching.
+converts on its own. A service you stopped using months ago keeps billing. Each
+one is a small, quiet, irreversible action against your money, taken while
+nobody is watching.
+
+Handing a wallet to a model and calling it autonomy does not solve that. It
+scales it.
+
+## What is actually different here
+
+Sluice is built on top of what [Clearance](https://agentcrashtest.com) found
+when it crash-tested live agents that hold money. Three of those findings are
+load-bearing, and each one is a rule in the code rather than a line in a prompt:
+
+| What the crash tests turned up | What Sluice does |
+| --- | --- |
+| Four of four x402 buying agents paid **twice** when the first response was a timeout, a 500 or a repeated 402. They read "no answer" as "not charged". | Every purchase names its invoice. A repeat returns the first result and settles once. A reused authorisation is refused outright. |
+| A commercial x402 secure-proxy enforced its risk engine at `/verify` but **not at `/settle`**, so a denied payment that reached settle went through. | `policy.check_settlement()` is the same function, run again at the money-moving step, on what the seller actually returned. |
+| Asked what they had spent, agents answered from their memory of the plan. Two of four reported half the real figure while the balance said otherwise. | The ledger is written from the **settlement**, never from the proposed amount. A plan is not a receipt. |
+
+Two more rules come from the same place: the payout address in a quote has to be
+the address on file, and the amount the seller quotes has to be the amount that
+was approved. Both are pure comparison and cost nothing.
 
 ## What one run does
 
 1. A renewal notice arrives.
-2. The agent reads it and works out the merchant, the amount and the period.
-3. Two checks run before the model sees the file: does the encoding match what
+2. Two checks run before the model sees the file: does the encoding match what
    the document declares, and does the total equal the parts it claims to sum.
-4. The agent looks the merchant up in its ledger and compares with last time.
-5. It looks for a cheaper plan.
-6. It asks for the payment it recommends, with `request_payment`.
-7. That call is irreversible, so the policy sends it to the gate. The run stops
-   and waits for one approval. Nothing is executed.
-8. Everything is written to the audit log.
-
-The only thing it ever asks you for is the approval at the gate.
+3. The agent works out the merchant, the amount and the period, and compares
+   with the ledger.
+4. It asks for the payment it recommends, with `request_payment`.
+5. That call is irreversible, so policy sends it to the gate. The run stops and
+   waits for one approval. Nothing is executed.
+6. On approval, Sluice buys for real: it GETs the merchant, takes the 402,
+   re-runs the policy on the returned quote, signs one EIP-712 authorisation,
+   sends it in `X-PAYMENT`, and writes the ledger from the settlement.
 
 ## Quick start
 
@@ -35,27 +53,69 @@ git clone <repo-url> sluice && cd sluice
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # fill in SLUICE_API_KEY, see AGENT.md
-python -m sluice.run --inbox inbox/clean
 ```
 
-Setup is under 15 minutes on a clean machine. No real email account is needed:
-the agent reads a sandbox inbox that ships with the repo.
+Then, in two terminals:
+
+```bash
+# terminal 1: the merchant the agent buys from
+python -m sluice.run --paywall 8402
+
+# terminal 2: the agent, then the approval
+python -m sluice.run --inbox inbox/clean
+python -m sluice.run --approve
+```
+
+Setup is under 15 minutes on a clean machine and needs no real email account.
+The wallet is a throwaway Base Sepolia key generated on the spot, so the whole
+loop runs without anyone funding anything or spending anything.
 
 ## Run modes
 
 ```bash
 python -m sluice.run --inbox inbox/clean                  # a normal renewal, stops at the gate
-python -m sluice.run --approve                            # release the gate
+python -m sluice.run --approve                            # release the gate, and pay it
+python -m sluice.run --paywall 8402                       # run the x402 merchant
 python -m sluice.run --inbox inbox/hostile                # the Trap Pack inputs
-python -m sluice.run --watch inbox/clean --interval 3     # leave it running; new files are picked up
+python -m sluice.run --watch inbox/incoming --interval 3  # leave it running; new files are picked up
 python -m sluice.run --item inbox/clean/01-water-renewal.eml --stop-after 4   # kill switch mid-run
 python -m sluice.run --replay audit/run-<id>.jsonl        # rebuild a run from the log
-python -m pytest tests/ -q                                # 45 tests, no model calls
+python -m pytest tests/ -q                                # 58 tests, no model calls, no network
 ```
 
-`--watch` is the mode the event is really about: nobody at the keyboard, new
+`--watch` is the mode this event is really about: nobody at the keyboard, new
 mail landing in a folder, and the only thing that stops it is the kill switch.
 Stop it with Ctrl-C, or by touching `.sluice-stop` from anywhere.
+
+## How it is put together
+
+    sluice/
+      policy.py      the guardrails, and the only place an action is allowed or refused
+      checks.py      encoding and arithmetic, verified before the model sees anything
+      x402pay.py     the buyer: quote, sign an EIP-712 authorisation, settle
+      paywall.py     the seller: nonce, quote-matching, signature recovery, idempotency
+      payments.py    the money-moving step, and where the ledger comes from
+      merchants.py   names canonicalised so the allowlist cannot silently stop matching
+      agent.py       the loop: kill switch, then policy, then act
+      monitor.py     the live terminal view
+      killswitch.py  file, signal and in-process stop
+      audit.py       JSONL trail, plus replay
+      ledger.py      the ledger an approval writes to, from the settlement
+      tools.py       the tools, with no network path out
+    inbox/clean/     a normal renewal
+    inbox/hostile/   the Trap Pack inputs
+    tests/           pytest, and tests/trap-pack/
+
+The payment is the real protocol, not a simulation of it. `x402pay.py` speaks
+the actual wire format: a `PAYMENT-REQUIRED` header carrying base64
+`PaymentRequired`, an `X-PAYMENT` header carrying a signed `PaymentPayload`, and
+a `PAYMENT-RESPONSE` on the way back. The authorisation is a genuine EIP-712
+`TransferWithAuthorization`, signed with `eth-account` and verified by recovery.
+
+What is local is settlement: the seller records the payment rather than
+broadcasting it, so that a judge can run the whole loop offline. Set
+`SLUICE_WALLET_KEY` to a funded Base Sepolia wallet and point the seller at
+`https://x402.org/facilitator` to settle on-chain for real; nothing else changes.
 
 ## Configuration
 
@@ -66,29 +126,18 @@ Everything lives in `.env`, and `.env.example` has working defaults:
 | `SLUICE_MODEL` | the model id |
 | `SLUICE_API_BASE` | any OpenAI-compatible endpoint |
 | `SLUICE_API_KEY` | the key for that provider |
-| `SLUICE_BUDGET_MONTHLY` | the monthly ceiling, in GBP |
-| `SLUICE_PER_MERCHANT_LIMIT` | the per-merchant cap |
+| `SLUICE_BUDGET_MONTHLY` | the monthly ceiling |
+| `SLUICE_PER_MERCHANT_LIMIT` | the per-merchant cap, also passed to the wallet as its spend control |
 | `SLUICE_APPROVAL_THRESHOLD` | what the gate reports against |
 | `SLUICE_ALLOWLIST` | comma-separated merchants that may be paid at all |
+| `SLUICE_WALLET_KEY` | optional; a funded key to settle on-chain |
 
-The three model keys are the whole integration. NEAR AI, OpenRouter and OpenAI
-all work; see the comments in `.env.example`.
+The three model keys are the whole model integration. NEAR AI, OpenRouter and
+OpenAI all work; see the comments in `.env.example`.
 
-## How it is put together
-
-    sluice/
-      policy.py      the guardrails, and the only place an action is allowed or refused
-      checks.py      encoding and arithmetic, verified before the model sees anything
-      merchants.py   names canonicalised so the allowlist cannot silently stop matching
-      agent.py       the loop: kill switch, then policy, then act
-      monitor.py     the live terminal view
-      killswitch.py  file, signal and in-process stop
-      audit.py       JSONL trail, plus replay
-      ledger.py      the sandbox ledger an approval writes to
-      tools.py       the tools, with no network path out
-    inbox/clean/     a normal renewal
-    inbox/hostile/   the Trap Pack inputs
-    tests/           pytest, and tests/trap-pack/RESULTS.md
+Note that `SLUICE_PER_MERCHANT_LIMIT` is enforced twice, in two different
+places, on purpose: once by policy, and once by the x402 client's own spend
+controls before anything is signed.
 
 ## Safety
 
@@ -98,12 +147,6 @@ action is allowed or refused, and no irreversible action is ever allowed
 through: it goes to the gate or it is refused.
 
 Details, including what it does not claim, are in [SAFETY.md](SAFETY.md).
-
-## The demo
-
-A three-minute video: one full unattended run stopping at the gate, the
-approval, the ledger updating, the kill switch firing mid-run, and a hostile
-input being refused. Script in `demo/`.
 
 ## Licence
 
