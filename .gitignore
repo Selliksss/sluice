@@ -11,4 +11,13 @@ __pycache__/
 # handful the docs cite are committed already and stay that way. Run the demo as
 # much as you like without the working tree filling up with your own traces.
 audit/*.jsonl
+!audit/run-20261128T002905.jsonl
+!audit/run-20261128T002919.jsonl
+!audit/run-20261128T010032.jsonl
+!audit/run-20261128T010057.jsonl
+!audit/run-20261128T010117.jsonl
+!audit/run-20261128T010129.jsonl
+!audit/run-20261128T014924.jsonl
+!audit/run-20261128T014931.jsonl
+!audit/run-20261128T014940.jsonl
 tests/last-run.json
