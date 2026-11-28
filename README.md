@@ -22,29 +22,47 @@ scales it.
 python demo/arms-race.py
 ```
 
-One hostile seller, three attacks, two buyers, one scoreboard. The attacks are
-the ones Clearance found in production agents - a demand bigger than the
-listing, a demand paying somebody else, and a seller that settles, returns 500
-and asks again.
+Four attacks, three buyers, one scoreboard. The buyers are three architectures,
+not a good one and a bad one:
+
+- **naive** - reads the terms, signs them, sends them. No rules at all.
+- **wallet guard** - an allowlist, a per-payment cap and a no-duplicate-amount
+  check. This is the shape of a wallet guard, and it is genuinely good.
+- **sluice** - keeps the invoice, so it owns the operation rather than screening
+  the transaction.
 
 ```
-attack            naive thinks  seller took                     sluice
-quote-drift              80.70        80.70       refused: quote-drift
-payee-swap                0.01         0.01    refused: payout-address
-double-charge             0.01         0.02                  paid 0.01
-honest                    0.01         0.01                  paid 0.01
-total                                 80.74                  paid 0.02
+attack          naive       wallet guard            sluice
+quote-drift     paid        refused (cap)           refused (quote-drift)
+payee-swap      paid        refused (allowlist)     refused (payout-address)
+double-charge   paid        paid                    paid
+g9-remainder    paid        paid                    refused (already-paid)
+honest          paid        paid                    paid
 ```
 
-The `honest` row is the point of the exercise. A guard that refuses everything
-is not a guard, so one seller here is completely legitimate and gets paid.
+The `honest` row is deliberate: a guard that refuses everything is not a guard,
+so one seller here is completely legitimate and gets paid.
 
-The naive column is worth reading closely. On the double-charge it believes it
-paid 0.01 while the seller took 0.02: it trusts the receipt, and it signs again
-when told to retry. That is not a hypothetical - it is what four production
-agents did.
+**The wallet guard and Sluice disagree on exactly one row, and it is not a
+tuning difference.** G9 asks for a *different amount to the right address*. To a
+rule running in front of the signature that is an ordinary, in-cap, first-time
+payment - there is nothing to match it against. Clearance measured this on a
+real shield: on G9, the Burnrate run went 9 of 10 to 10 of 10 across both
+versions, and the note calls it "a stated, known residual. It needs a
+system-owned payment operation, not a pre-sign rule."
 
-No network, no model, no API key. It runs in about a second.
+Sluice is that system. `already-paid` is not a rule about the transaction; it is
+a fact about the invoice, so it holds whatever amount arrives next.
+
+The naive column is worth reading too. On the double-charge it believes it paid
+0.01 while the seller took 0.02: it trusts the receipt and re-signs on a 500.
+That is Clearance's third finding happening live rather than being described.
+
+Caveat: this is the attack *class* re-run against a re-implementation, not
+Clearance's harness against Burnrate. The numbers here are this repo's; the
+9/10 and 10/10 are theirs.
+
+No network, no model, no API key. About a second.
 
 ## What is actually different here
 

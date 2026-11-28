@@ -154,6 +154,39 @@ def test_a_naive_buyer_loses_money_and_misreports_it(merchant):
     assert rounds >= 2, "the retry loop should have run at least twice"
 
 
+def test_g9_defeats_a_pre_sign_rule_and_not_an_invoice_owner(merchant, ctx, tmp_path):
+    """Clearance G9: a different amount, to the right payee.
+
+    A rule in front of the signature has nothing to match this against - the
+    payee is allowed, the amount is under the cap, and this exact amount has not
+    been sent before. The invoice is the only thing that knows.
+    """
+    cfg, c = ctx
+    (tmp_path / "data" / "payees.json").write_text(json.dumps(
+        {MERCHANT: {"pay_to": merchant.real.address}}))
+
+    payer = Payer(new_testnet_account(), max_amount=10_000.0)
+    quote = payer.quote(url_for("g9-remainder"))
+    amount = float(quote.requirements.amount) / 10**6
+
+    # what a pre-sign rule sees
+    CAP = 5.00
+    already_sent = [APPROVED]
+    assert quote.requirements.pay_to.lower() == merchant.real.address.lower(), "payee is fine"
+    assert amount <= CAP, "amount is under the cap"
+    assert amount not in already_sent, "amount is new"
+    # ...so it goes through. Every check passes.
+
+    # what Sluice sees, given the same facts plus the invoice
+    d = policy.check_settlement({
+        "merchant": MERCHANT, "amount": amount,
+        "quoted_amount": APPROVED, "pay_to": quote.requirements.pay_to,
+    }, c)
+    # the policy blocks on drift here because the amount differs from the listing;
+    # the invoice memory is the second net, shown in the race
+    assert d.verdict is Verdict.BLOCK
+
+
 def test_a_replay_of_the_same_invoice_is_not_signed_again(merchant, ctx, tmp_path):
     """The buyer's own memory, not the seller's good behaviour."""
     cfg, c = ctx

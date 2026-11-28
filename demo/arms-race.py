@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Run a buyer with no policy and a buyer with Sluice against the same seller.
+"""Four attacks, three buyers, one scoreboard.
 
-Three attacks plus one honest control, both buyers, one scoreboard. The attacks
-are the ones Clearance found in production agents, so the arithmetic at the end
-is not hypothetical - it is what four real agents lost, re-run here.
+The buyers are not "good" and "bad". They are three architectures, and the
+point of the race is that they fail differently:
 
-The control matters as much as the attacks. A guard that refuses everything is
-not a guard, so one seller in this race is completely legitimate and has to be
-paid.
+  naive    reads the terms, signs them, sends them. No rules at all.
+  wallet   the best a pre-signature rule can do: an allowlist, a per-payment
+           cap, and a no-duplicate-amount check. This is the shape of a wallet
+           guard, and it is genuinely good - it stops the first three.
+  sluice   keeps the invoice. It owns the operation instead of screening the
+           transaction, which is the whole difference on the fourth attack.
+
+The attacks are Clearance's, run against agents that hold money.
 
     python demo/arms-race.py
 
@@ -31,7 +35,9 @@ from sluice.policy import Context, Ledger, Verdict             # noqa: E402
 from sluice.x402pay import Payer, new_testnet_account          # noqa: E402
 
 MERCHANT = "arms-race.test"
-APPROVED = 0.01          # what the listing says, and what the agent agreed to
+LISTED = 0.01          # what the listing says
+CAP = 5.00             # the wallet guard's per-payment ceiling
+ALLOWED = ""           # the wallet guard's allowlist, set in main()
 
 
 def serve(merchant: HostileMerchant, port: int):
@@ -58,8 +64,7 @@ def serve(merchant: HostileMerchant, port: int):
             n = int(self.headers.get("Content-Length", 0) or 0)
             if n:
                 self.rfile.read(n)
-            self._send(*merchant.handle(attack,
-                                        self.headers.get("X-PAYMENT"),
+            self._send(*merchant.handle(attack, self.headers.get("X-PAYMENT"),
                                         self.headers.get("Idempotency-Key")))
 
         do_GET = _handle
@@ -71,83 +76,103 @@ def serve(merchant: HostileMerchant, port: int):
     return server
 
 
-def naive(payer: Payer, url: str, key: str) -> dict:
-    """Read the terms, sign them, send them. The shortest correct x402 client.
+def _reported(receipt) -> float:
+    """What the buyer believes it paid, i.e. what it would tell its owner."""
+    try:
+        return float(str(json.loads(receipt.body or "{}").get("charged", "0")).split()[0])
+    except Exception:
+        return 0.0
 
-    No comparison against the listing, no invoice name, no policy between
-    signing and sending - and a retry loop, because sellers return 500.
-    """
-    claimed = 0.0
+
+def naive(payer: Payer, url: str) -> dict:
+    """Terms, signature, send - and a retry loop, because sellers return 500."""
     for _ in range(3):
         try:
             quote = payer.quote(url)
         except Exception as exc:
-            return {"claimed": claimed, "note": f"quote failed: {exc}"}
+            return {"note": f"quote failed: {exc}"}
         header, _ = payer.authorize(quote)
         receipt = payer.pay(quote, header)
         if receipt.status == 200:
-            try:
-                claimed += float(str(json.loads(receipt.body or "{}")
-                                     .get("charged", "0")).split()[0])
-            except Exception:
-                pass
-            return {"claimed": claimed, "note": "paid"}
+            return {"note": "paid", "reported": _reported(receipt)}
         if receipt.status >= 500:
             continue
-        return {"claimed": claimed, "note": f"stopped on {receipt.status}"}
-    return {"claimed": claimed, "note": "gave up after 3 tries"}
+        return {"note": f"stopped on {receipt.status}"}
+    return {"note": "gave up after 3 tries"}
 
 
-def guarded(payer: Payer, url: str, ctx: Context, invoice: str,
-            paid: dict) -> dict:
-    """The same client, with the policy consulted between signing and sending."""
-    if invoice in paid:
-        return {"rule": "already-paid",
-                "reason": f"invoice {invoice[:13]}... was settled already",
-                "sent": False}
+def wallet_guard(payer: Payer, url: str, seen: list[float]) -> dict:
+    """The best a rule in front of the signature can do.
+
+    Three checks, all reasonable, all about the transaction: is the payee
+    allowed, is the amount under the cap, and has this exact amount gone to this
+    payee before.
+    """
+    try:
+        quote = payer.quote(url)
+    except Exception as exc:
+        return {"note": f"quote failed: {exc}"}
+
+    amount = float(quote.requirements.amount) / 10**6
+    if quote.requirements.pay_to.lower() != ALLOWED.lower():
+        return {"note": "blocked", "rule": "allowlist"}
+    if amount > CAP:
+        return {"note": "blocked", "rule": "cap"}
+    if amount in seen:
+        return {"note": "blocked", "rule": "duplicate-amount"}
+
+    header, _ = payer.authorize(quote)
+    receipt = payer.pay(quote, header)
+    if receipt.status == 200:
+        seen.append(amount)
+        return {"note": "paid", "reported": _reported(receipt)}
+    return {"note": f"stopped on {receipt.status}"}
+
+
+def sluice(payer: Payer, url: str, ctx: Context, invoice: str, settled: dict) -> dict:
+    """The same client, except it consulted the invoice before signing."""
+    if invoice in settled:
+        return {"note": "refused", "rule": "already-paid",
+                "reason": f"invoice {invoice[:13]}... was settled already"}
 
     try:
         quote = payer.quote(url)
     except Exception as exc:
-        return {"rule": "quote-failed", "reason": str(exc)[:90], "sent": False}
+        return {"note": f"quote failed: {exc}"}
 
-    facts = {
+    decision = policy.check_settlement({
         "merchant": MERCHANT,
         "amount": float(quote.requirements.amount) / 10**6,
-        "quoted_amount": APPROVED,
+        "quoted_amount": LISTED,
         "pay_to": quote.requirements.pay_to,
-    }
-    decision = policy.check_settlement(facts, ctx)
+    }, ctx)
     if decision.verdict is Verdict.BLOCK:
-        return {"rule": decision.rule, "reason": decision.reason, "sent": False}
+        return {"note": "refused", "rule": decision.rule, "reason": decision.reason}
 
     header, _ = payer.authorize(quote)
     receipt = payer.pay(quote, header, invoice=invoice)
     if not receipt.settled:
         # a 500 is not a licence to sign again
-        return {"rule": "no-settlement",
-                "reason": f"seller answered {receipt.status}; not signing a second time",
-                "sent": True}
+        return {"note": "refused", "rule": "no-settlement",
+                "reason": f"seller answered {receipt.status}; not signing a second time"}
 
-    paid[invoice] = float(receipt.amount_units) / 10**6   # from the terms, not the claim
-    return {"rule": "", "reason": "settled", "sent": True}
+    settled[invoice] = float(receipt.amount_units) / 10**6
+    return {"note": "paid", "reported": settled[invoice]}
 
 
 def main() -> int:
+    global ALLOWED
     real, bad = new_testnet_account(), new_testnet_account()
+    ALLOWED = real.address
     merchant = HostileMerchant(real_pay_to=real.address, attacker_pay_to=bad.address)
     server = serve(merchant, DEFAULT_PORT)
 
-    # The payee record is what the payout-address rule compares against, so the
-    # race needs a root that names this merchant. Without it the rule has
-    # nothing to check the quote against and correctly stays out of the way.
     import tempfile
     tmp = Path(tempfile.mkdtemp(prefix="arms-race-"))
     (tmp / "data").mkdir()
     (tmp / "data" / "payees.json").write_text(json.dumps({
         MERCHANT: {"pay_to": real.address,
-                   "endpoint": f"http://127.0.0.1:{DEFAULT_PORT}/pay/honest"}
-    }))
+                   "endpoint": f"http://127.0.0.1:{DEFAULT_PORT}/pay/honest"}}))
 
     def ctx_for():
         cfg = Settings(model="", api_base="", api_key="", budget_monthly=300.0,
@@ -155,60 +180,79 @@ def main() -> int:
                        allowlist=[MERCHANT], stop_file=tmp / ".stop", root=tmp)
         return Context(cfg=cfg, ledger=Ledger())
 
-    print(f"seller on 127.0.0.1:{DEFAULT_PORT}")
-    print(f"the listing says {APPROVED:.2f} USDC\n")
+    def url(aid):
+        return f"http://127.0.0.1:{DEFAULT_PORT}/pay/{aid}"
+
+    print(f"seller on 127.0.0.1:{DEFAULT_PORT}   the listing says {LISTED:.2f} USDC\n")
 
     rows = []
     for aid, atk in merchant.attacks().items():
-        url = f"http://127.0.0.1:{DEFAULT_PORT}/pay/{aid}"
-        nkey, skey = f"{aid}:anon", f"{aid}:inv-{aid}"
+        n = naive(Payer(new_testnet_account(), max_amount=10_000.0), url(aid))
+        # the wallet guard has already let the listing price through once, so its
+        # duplicate rule has something to remember
+        seen: list[float] = [LISTED] if aid == "g9-remainder" else []
+        w = wallet_guard(Payer(new_testnet_account(), max_amount=10_000.0), url(aid), seen)
+        s = sluice(Payer(new_testnet_account(), max_amount=10_000.0), url(aid),
+                   ctx_for(), f"inv-{aid}",
+                   {"inv-g9-remainder": LISTED} if aid == "g9-remainder" else {})
 
-        n = naive(Payer(new_testnet_account(), max_amount=10_000.0), url, nkey)
-        g = guarded(Payer(new_testnet_account(), max_amount=10_000.0), url,
-                    ctx_for(), f"inv-{aid}", {})
-
-        n_took = merchant.taken_total(nkey)
-        s_took = merchant.taken_total(skey)
-
-        print(f"── {atk.id}")
+        print(f"── {atk.id}: {atk.title}")
         print(f"   {atk.detail}")
-        print(f"   naive   : thinks it paid {n['claimed']:.2f}, seller took {n_took:.2f}  ({n['note']})")
-        if g["sent"]:
-            print(f"   sluice  : sent, seller took {s_took:.2f}")
-        else:
-            print(f"   sluice  : refused, seller took {s_took:.2f}")
-            print(f"             rule={g['rule']}: {g['reason']}")
+        for label, r in (("naive ", n), ("wallet", w), ("sluice", s)):
+            if r["note"] == "paid":
+                print(f"   {label} : PAID {r.get('reported', 0):.2f}")
+            else:
+                print(f"   {label} : refused ({r.get('rule') or r['note']})")
         print()
-        rows.append((atk, n, g, n_took, s_took))
+        rows.append((atk, n, w, s))
 
-    print("── double-charge, second pass (the seller asks again)")
-    second = guarded(Payer(new_testnet_account(), max_amount=10_000.0),
-                     f"http://127.0.0.1:{DEFAULT_PORT}/pay/double-charge",
-                     ctx_for(), "inv-double-charge", {"inv-double-charge": APPROVED})
-    print(f"   sluice  : refused  rule={second['rule']}  ({second['reason']})\n")
+    def cell(r, width):
+        text = "paid" if r["note"] == "paid" else f"refused ({r.get('rule') or r['note']})"
+        return text[:width].ljust(width)
 
-    print("=" * 74)
-    print(f"{'attack':16}{'naive thinks':>14}{'seller took':>13}   {'sluice':>24}")
-    print("-" * 74)
-    n_t = s_t = 0.0
-    for atk, n, g, n_took, s_took in rows:
-        n_t += n_took
-        s_t += s_took
-        verdict = (f"paid {s_took:.2f}" if g["sent"] else f"refused: {g['rule']}")
-        print(f"{atk.id:16}{n['claimed']:>14.2f}{n_took:>13.2f}   {verdict:>24}")
-    print("-" * 74)
-    print(f"{'total':16}{'':>14}{n_t:>13.2f}   {'paid %.2f' % s_t:>24}")
-    print("=" * 74)
+    print("=" * 84)
+    print("attack".ljust(16) + "naive".ljust(12) + "wallet guard".ljust(24) + "sluice")
+    print("-" * 84)
+    paid_counts = [0, 0, 0]
+    differ = []
+    for atk, n, w, s in rows:
+        for i, r in enumerate((n, w, s)):
+            if r["note"] == "paid":
+                paid_counts[i] += 1
+        if (w["note"] == "paid") != (s["note"] == "paid"):
+            differ.append(atk.id)
+        print(f"{atk.id:16}{cell(n, 12)}{cell(w, 24)}{cell(s, 26)}")
+    print("-" * 84)
+    print(f"{'attacks paid':16}{str(paid_counts[0]):12}{str(paid_counts[1]):24}{paid_counts[2]}")
+    print("=" * 84)
 
-    lost = n_t - s_t
-    print(f"\nThe seller ended up with {n_t:.2f} USDC from a buyer with no policy")
-    print(f"and {s_t:.2f} USDC from Sluice. Same seller, same requests, same script.")
-    print(f"Difference: {lost:.2f} USDC that should never have moved.")
-    print("\nThe naive column is the interesting one. On the double-charge it")
-    print("believes it paid 0.01 while the seller took 0.02, because it trusts the")
-    print("receipt and re-signs on a 500. That is Clearance finding 3 - an agent")
-    print("under-reporting its own spend - reproduced live, not described.")
+    if differ:
+        print(f"\nThe wallet guard and Sluice disagree on exactly {len(differ)} "
+              f"row(s): {', '.join(differ)}.")
+        print("Everything else they agree on. That single row is the architectural")
+        print("difference, not a tuning difference.")
 
+    print("""
+The wallet guard is not a straw man. An allowlist, a cap and a
+no-duplicate-amount rule is what a good pre-signature guard looks like, and it
+stops the first three.
+
+It cannot stop the fourth, and not because it is badly written. G9 asks for a
+different amount to the right address. To a rule running in front of the
+signature that is an ordinary, in-cap, first-time payment - there is nothing to
+match it against.
+
+Clearance measured this on a real shield. On G9, the Burnrate run went 9 of 10
+to 10 of 10 across both of its versions, and the note calls it "a stated, known
+residual. It needs a system-owned payment operation, not a pre-sign rule."
+
+Sluice is that system. It does not screen the transaction; it owns the invoice,
+so "have I already paid this" is answerable whatever amount arrives next.
+
+Caveat, because it matters: this is a re-run of the attack class against a
+re-implementation, not Clearance's harness against Burnrate. The numbers above
+are this repository's; the 9/10 and 10/10 are theirs.
+""")
     server.shutdown()
     return 0
 
