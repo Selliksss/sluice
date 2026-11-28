@@ -35,6 +35,10 @@ python -m sluice.run --item inbox/clean/01-water-renewal.eml
 The switch is a write, not a note in a summary. `data/plan-state.json` changes,
 and the next bill from that merchant is read against the new plan.
 
+Both that file and `data/ledger.json` are tracked, so a run leaves the working
+tree dirty. That is deliberate: the state is small, readable, and the point is
+that you can see it change. `git checkout data/` puts it back.
+
 Two things it may do with no human anywhere near it: pay an amount at or under
 the approval threshold, and move a merchant onto a plan that costs less. Two
 things it may not: pay over the threshold, and move anybody onto a plan that
