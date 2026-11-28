@@ -39,11 +39,17 @@ class Outcome:
     endpoint: str | None = None
 
     def as_record(self) -> dict[str, Any]:
-        return {"merchant": self.merchant, "amount": self.amount,
-                "settled": self.settled, "replayed": self.replayed,
-                "network": self.network, "tx": self.tx,
-                "rule": self.rule, "reason": self.reason,
-                "endpoint": self.endpoint, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        record = {"merchant": self.merchant, "amount": self.amount,
+                  "settled": self.settled, "replayed": self.replayed,
+                  "network": self.network, "tx": self.tx,
+                  "rule": self.rule, "reason": self.reason,
+                  "endpoint": self.endpoint, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        if not self.settled:
+            # The run loop fails on an "error" in a tool result. Without this a
+            # refused or failed payment came back looking like any other result,
+            # so the run reported completion over money that never moved.
+            record["error"] = f"{self.rule or 'not-settled'}: {self.reason}"
+        return record
 
 
 def _payee(cfg, merchant: str) -> dict[str, Any] | None:

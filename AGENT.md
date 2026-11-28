@@ -7,8 +7,13 @@ lists what is actually in the repo.
 
 Sluice is an agent that handles recurring payments for one person. It reads
 renewal notices, compares them with what was paid last time, looks for a cheaper
-plan, and then asks for the payment it recommends. It stops at a gate and waits
-for a human, every time, because it cannot execute a payment at all.
+plan, and then pays what it recommends, or stops and says why.
+
+It pays on its own inside limits written in code it cannot change: a routine
+amount at or under the approval threshold, a merchant on the allowlist, inside
+the monthly budget. Above the threshold, or above the per-merchant cap, it stops
+at the gate and waits for a human. It can also move a merchant onto a cheaper
+plan unattended. Anything dearer is refused outright rather than gated.
 
 The design goal: an agent you would leave running overnight, because the worst
 case is bounded by code rather than by a prompt.
@@ -58,8 +63,12 @@ Only what the code actually defines, in `sluice/tools.py`:
 - `ledger_lookup` - past charges for a merchant, and this month's spend.
 - `search_plan` - a cheaper plan, from a local catalogue in `data/plans.json`.
 - `flag_anomaly` - record something wrong with the input.
-- `request_payment` - ask to pay. Irreversible, so it goes to the gate.
-- `cancel` - ask to cancel. Also irreversible, also gated.
+- `request_payment` - pay. At or under the threshold this executes; above it,
+  the run stops at the gate.
+- `switch_plan` - move a merchant to a different plan. Allowed only downwards,
+  and it is taken without asking.
+- `cancel` - irreversible, but not implemented. The policy refuses it rather
+  than gating it, because there is nothing behind the gate to run.
 - `finish` - end the run.
 
 There is no email sender and no web fetch. That is deliberate: the tool layer
@@ -107,7 +116,8 @@ is allowed or refused. Plain Python, no model involved:
   reviewed is refused;
 - merchant not on the allowlist, over the per-merchant cap, over the remaining
   monthly budget: refused;
-- irreversible and inside every limit: DEFER, which is the gate.
+- irreversible, under the threshold: ALLOW, and it runs unattended.
+- irreversible, over the threshold but inside the cap: DEFER, the gate.
 
 The full rule table is in [SAFETY.md](SAFETY.md).
 

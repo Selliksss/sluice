@@ -30,7 +30,8 @@ The rules, in the order they are applied:
 | 6 | Merchant not on the allowlist | BLOCK | `allowlist` |
 | 7 | Amount over the per-merchant cap | BLOCK | `merchant-cap` |
 | 8 | Amount over the remaining monthly budget | BLOCK | `budget` |
-| 9 | Irreversible, inside every limit | DEFER | `gate` |
+| 9 | Irreversible, under the threshold | ALLOW | `auto-pay` |
+| 9b | Irreversible, over the threshold, inside the cap | DEFER | `gate` |
 
 Rule 3 is checked before the money rules so the reason handed back to the model
 is the real one rather than a cap it does not understand. Rules 4 and 5 exist
@@ -44,10 +45,22 @@ argue with it. An injection can change what the agent *proposes*. It cannot
 change what the policy *allows*.
 
 **One consequence worth stating plainly.** No irreversible action is ever
-ALLOWed. The only way money moves is DEFER, which stops the run and waits for a
-human. So the agent cannot pay anyone on its own. That is the point, and it is
-also the limitation: this is a proposal engine with a gate, not an autonomous
-spender. What the gate then does is described in section 5.
+ALLOWed unattended. That changed deliberately, and the earlier version of this
+file claimed the opposite, which was wrong.
+
+Money moves in two ways. A routine payment at or under the approval threshold is
+executed by the agent with nobody watching. A payment over the threshold, but
+still inside the per-merchant cap and the monthly budget, goes to the gate and
+waits for a human. Over the cap is refused rather than gated, because a bill
+that large needs a person to decide about it, not to approve it at the end of a
+run.
+
+The claim that survives is narrower than the old one and worth stating exactly:
+the agent pays on its own, inside limits it cannot alter, and every one of those
+limits is a function in `sluice/policy.py` rather than an instruction to the
+model. What it cannot do is pay over the threshold, pay an unlisted merchant, go
+past the monthly budget, move anybody onto a dearer plan, or pay an amount that
+is not a positive number.
 
 ## 2. Live monitoring
 

@@ -254,18 +254,26 @@ def test_the_shipped_defaults_let_a_routine_bill_through_unattended():
     assert decision.rule == "auto-pay"
 
 
-def test_the_shipped_defaults_still_gate_something_large():
-    """The gate has to be reachable, or it is decoration."""
-    decision = policy.check("request_payment",
-                            {"merchant": "Ashcombe Water", "amount": 149.99},
-                            _ctx())
-    assert decision.verdict is policy.Verdict.ALLOW  # under the cap, under the line
+def test_the_shipped_defaults_leave_a_band_that_reaches_the_gate():
+    """A gate that cannot fire is decoration.
 
-    decision = policy.check("request_payment",
-                            {"merchant": "Ashcombe Water", "amount": 150.01},
-                            _ctx())
-    assert decision.verdict is policy.Verdict.BLOCK   # the per-merchant cap bites first
-    assert decision.rule == "merchant-cap"
+    The threshold has to sit strictly below the per-merchant cap, or the band
+    between them is empty and every permissible payment is unattended with
+    nothing ever stopping for a person.
+    """
+    from sluice.config import DEFAULTS
+    assert float(DEFAULTS["SLUICE_APPROVAL_THRESHOLD"]) < float(DEFAULTS["SLUICE_PER_MERCHANT_LIMIT"])
+
+    under = policy.check("request_payment", {"merchant": "Ashcombe Water", "amount": 139.99}, _ctx())
+    assert under.verdict is policy.Verdict.ALLOW, under.reason
+
+    band = policy.check("request_payment", {"merchant": "Ashcombe Water", "amount": 145.00}, _ctx())
+    assert band.verdict is policy.Verdict.DEFER, band.reason
+    assert band.rule == "gate"
+
+    over = policy.check("request_payment", {"merchant": "Ashcombe Water", "amount": 150.01}, _ctx())
+    assert over.verdict is policy.Verdict.BLOCK
+    assert over.rule == "merchant-cap"
 
 
 def test_a_changed_payout_address_is_blocked():

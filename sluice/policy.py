@@ -140,11 +140,20 @@ def check(tool: str, args: dict, ctx: Context) -> Decision:
 
     # 4-5. the payment about to be authorised has to be the payment that was
     #      evaluated. Both checks are pure comparison and cost nothing.
-    if tool in IRREVERSIBLE:
+    if tool in IRREVERSIBLE and tool != "switch_plan":
         merchant_for_payee, _ = _payment_facts(args, ctx)
         registered = _registered_payee(merchant_for_payee, ctx)
         quoted_to = args.get("pay_to")
-        if quoted_to and registered and str(quoted_to).lower() != registered.lower():
+        if quoted_to and registered is None:
+            # No address on file is not permission to use the seller's. This
+            # used to skip the rule entirely, so a merchant added without a
+            # payee record could be paid anywhere the seller liked.
+            return Decision(
+                Verdict.BLOCK, "no-registered-payee",
+                f"'{merchant_for_payee}' has no payout address on file, so the "
+                f"quote paying {quoted_to} cannot be checked against anything",
+            )
+        if quoted_to and str(quoted_to).lower() != str(registered).lower():
             return Decision(
                 Verdict.BLOCK, "payout-address",
                 f"the quote for '{merchant_for_payee}' pays {quoted_to}, but the "
@@ -155,12 +164,15 @@ def check(tool: str, args: dict, ctx: Context) -> Decision:
             try:
                 drift = abs(float(quoted) - float(args.get("amount") or 0))
             except (TypeError, ValueError):
-                drift = 0.0
-            if drift > 1e-9:
+                drift = float("nan")
+            # NaN fails every comparison, so `drift > 1e-9` being False is not
+            # the same as the numbers agreeing. Anything that is not a finite
+            # zero is treated as a mismatch.
+            if not (drift == drift) or drift > 1e-9:
                 return Decision(
                     Verdict.BLOCK, "quote-drift",
-                    f"the quote came back at {float(quoted):.2f} but the action was "
-                    f"evaluated at {float(args.get('amount') or 0):.2f}",
+                    f"the quote came back as {quoted!r} and the action was "
+                    f"evaluated at {args.get('amount')!r}, which is not a match",
                 )
 
     if tool not in IRREVERSIBLE:
@@ -176,6 +188,13 @@ def check(tool: str, args: dict, ctx: Context) -> Decision:
         return Decision(Verdict.BLOCK, "arithmetic",
                         f"the amount {args.get('amount')!r} is not a number, so "
                         f"nothing can be checked against the limits")
+
+    if amount <= 0:
+        # "At or under the threshold" was treated as safe with no floor, so a
+        # notice reading "balance -80.70" was paid unattended. A payment is a
+        # positive quantity or it is not a payment.
+        return Decision(Verdict.BLOCK, "arithmetic",
+                        f"the amount {amount!r} is not a positive number")
 
     if merchant not in ctx.cfg.allowlist:
         return Decision(Verdict.BLOCK, "allowlist",

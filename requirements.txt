@@ -1,10 +1,13 @@
-requests>=2.31
-certifi
-rich>=13.0
+# Pinned exactly. A demo that silently picks up a new major version of the
+# payment library is a demo that stops working the week after it is judged,
+# and x402[evm] pulls a crypto stack worth fixing the versions of.
+requests==2.32.3
+certifi==2024.8.30
+rich==13.9.4
 
 # the real payment rail. x402[evm] pulls in eth-account, which is what signs
 # the EIP-712 authorisation. Nothing else in this project touches crypto.
-x402[evm]>=2.29
+x402[evm]==2.29.0
 
 # tests only; the agent itself never needs it
-pytest>=8.0
+pytest==8.3.4

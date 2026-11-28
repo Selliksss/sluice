@@ -105,3 +105,16 @@ The trap that got through taught us to move the cheapest checks out of the
 prompt and into code. It is not a dramatic lesson. It also closed two other
 traps, and it is the reason `policy.py` is now the only place an action can be
 allowed or refused.
+
+
+## A note on the traces
+
+The two traces below (`run-20261128T002905` and `run-20261128T002919`) come from
+an earlier revision of this repository that had a `prepare_action` tool and a
+different task string. That tool no longer exists, so those traces cannot be
+reproduced by the current code and a reader cross-referencing them against
+`sluice/tools.py` will not find it.
+
+They are kept rather than deleted because they are the record of a failure, and
+a record of a failure that has been tidied up is not a record. Everything else
+in `RESULTS.md` was re-run on the current revision.

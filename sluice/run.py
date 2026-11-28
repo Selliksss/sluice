@@ -76,14 +76,14 @@ def approve(cfg) -> int:
 
     for p in ledger.pending:
         outcome = payments.settle(cfg, p, ctx, audit, ledger)
+        # settle() has already written the money to the ledger, once. Adding it
+        # again here is what made a single 80.70 approval report as 161.40, and
+        # the budget rule then refused legitimate payments at half the real
+        # limit. This block only decides what to print.
         if outcome.settled and outcome.replayed:
-            # Already paid. Same answer, no second charge, and it must not count
-            # against the budget either, or a retry silently eats the month.
             print(f"  already   {outcome.merchant}  {outcome.amount:.2f}")
             print(f"            this invoice was settled earlier; nothing moved")
         elif outcome.settled:
-            ledger.past[outcome.merchant] = outcome.amount
-            ledger.spent_this_month = round(ledger.spent_this_month + outcome.amount, 2)
             print(f"  paid      {outcome.merchant}  {outcome.amount:.2f} "
                   f"on {outcome.network}  tx {outcome.tx}")
         else:

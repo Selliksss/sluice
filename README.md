@@ -73,6 +73,14 @@ arriving through a plan change is the same event as a price rise arriving on the
 bill, and putting it in front of a tired human at the end of a run is not a
 control.
 
+## Security
+
+This project is about agents that mishandle money, so it was adversarially
+reviewed rather than trusted. [SECURITY.md](SECURITY.md) is what three
+independent reviewers found, what was fixed, what was deliberately left alone,
+and what was checked and came back clean. Seven real defects, including one on
+the money path and one that let the wallet sign any asset a seller named.
+
 ## Watch it get attacked
 
 ```bash

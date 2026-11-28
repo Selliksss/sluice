@@ -40,6 +40,14 @@ from x402.mechanisms.evm.signers import EthAccountSigner
 BASE_SEPOLIA = "eip155:84532"
 USDC_BASE_SEPOLIA = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
 
+# What a payment is allowed to be denominated in, per network. The seller names
+# the asset, and everything downstream assumes six decimals, so the asset is
+# checked before anything is signed rather than trusted.
+EXPECTED_ASSET = {
+    BASE_SEPOLIA: USDC_BASE_SEPOLIA,
+    "eip155:8453": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",  # Base mainnet USDC
+}
+
 PAYMENT_REQUIRED_HEADER = "PAYMENT-REQUIRED"
 PAYMENT_RESPONSE_HEADER = "PAYMENT-RESPONSE"
 X_PAYMENT_HEADER = "X-PAYMENT"
@@ -171,7 +179,19 @@ class Payer:
             networks = sorted({r.network for r in required.accepts})
             raise RuntimeError(f"no {self.network} option, seller accepts {networks}")
 
-        return Quote(url=url, requirements=options[0],
+        option = options[0]
+        expected = EXPECTED_ASSET.get(self.network)
+        if expected and str(option.asset).lower() != expected.lower():
+            # The seller chooses the asset, and that choice is not cosmetic: a
+            # token with 0 decimals turns "0.50" into 500000 units, and both the
+            # SDK's cap and our own policy size amounts in 6 decimals. So the
+            # asset is pinned before anything is signed, not after.
+            raise RuntimeError(
+                f"seller wants to be paid in {option.asset}, which is not the "
+                f"asset this wallet pays in ({expected})"
+            )
+
+        return Quote(url=url, requirements=option,
                      resource=(required.resource.model_dump() if required.resource else {}))
 
     # -- step 2: sign, without sending ----------------------------------
