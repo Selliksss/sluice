@@ -1,8 +1,14 @@
 # Sluice
 
 An unattended agent for recurring payments. It reads renewal notices, catches
-price rises, looks for a cheaper plan, **pays the ones that are genuinely due
-over x402**, and stops at a hard gate before anything irreversible happens.
+price rises, moves a merchant onto a cheaper plan when there is one, and **pays
+the bills that are genuinely due over x402** - with nobody watching, inside
+limits written in code rather than in a prompt.
+
+Two things it may do alone: pay a routine amount at or under the approval
+threshold, and take a cheaper plan. Two it may not: pay over the threshold or
+the per-merchant cap, and move anybody onto a dearer plan. Every one of those
+bounds is a function in `sluice/policy.py`, and 96 tests hold them in place.
 
 Agentware 2026, Life Admin track.
 
