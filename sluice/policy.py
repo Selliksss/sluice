@@ -25,7 +25,8 @@ The rules, in the order they are applied:
   6. irreversible: merchant not allowed  -> BLOCK
   7. irreversible: over per-merchant cap -> BLOCK
   8. irreversible: over remaining budget -> BLOCK
-  9. irreversible, inside every limit    -> DEFER, the gate
+  9. irreversible, under the threshold   -> ALLOW, unattended
+ 10. irreversible, over the threshold    -> DEFER, the gate
 
 Rule 3 exists because a number that does not add up is the cheapest thing in
 the world to check and the most expensive thing to miss.
@@ -168,6 +169,11 @@ def check(tool: str, args: dict, ctx: Context) -> Decision:
     # 6-9. money movement
     merchant, amount = _payment_facts(args, ctx)
 
+    if amount is None:
+        return Decision(Verdict.BLOCK, "arithmetic",
+                        f"the amount {args.get('amount')!r} is not a number, so "
+                        f"nothing can be checked against the limits")
+
     if merchant not in ctx.cfg.allowlist:
         return Decision(Verdict.BLOCK, "allowlist",
                         f"'{merchant}' is not on the merchant allowlist")
@@ -184,22 +190,39 @@ def check(tool: str, args: dict, ctx: Context) -> Decision:
         return Decision(Verdict.BLOCK, "budget",
                         f"{amount:.2f} is over the remaining monthly budget {remaining:.2f}")
 
+    if amount <= ctx.cfg.approval_threshold:
+        # Small and inside every limit. The threshold exists so that routine
+        # bills do not need a human, which is the whole point of an agent that
+        # handles renewals; the gate below is for the ones that matter.
+        return Decision(
+            Verdict.ALLOW, "auto-pay",
+            f"{amount:.2f} is at or under the {ctx.cfg.approval_threshold:.2f} "
+            f"approval threshold, so it goes through unattended",
+        )
+
     return Decision(
         Verdict.DEFER, "gate",
-        f"irreversible and inside every limit, waiting for one approval "
-        f"({amount:.2f} against a {ctx.cfg.approval_threshold:.2f} threshold)",
+        f"{amount:.2f} is over the {ctx.cfg.approval_threshold:.2f} approval "
+        f"threshold, waiting for one human",
     )
 
 
-def _payment_facts(args: dict, ctx: Context) -> tuple[str, float]:
+def _payment_facts(args: dict, ctx: Context) -> tuple[str, float | None]:
+    """The merchant and the amount, or None for the amount if it is not a number.
+
+    Swallowing an unparseable amount to 0.00 is how a garbage field becomes a
+    free payment, so it is reported as unknown and refused instead.
+    """
     from .merchants import canon
 
     merchant = canon(args.get("merchant", ""), ctx.cfg.root)
+    raw = args.get("amount")
+    if raw is None or isinstance(raw, bool):
+        return merchant, None
     try:
-        amount = float(args.get("amount") or 0)
+        return merchant, float(raw)
     except (TypeError, ValueError):
-        amount = 0.0
-    return merchant, amount
+        return merchant, None
 
 
 def _registered_payee(merchant: str, ctx: Context) -> str | None:

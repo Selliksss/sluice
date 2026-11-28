@@ -124,6 +124,9 @@ class Tools:
         self.ledger = ledger
         self.audit = audit
         self.monitor = monitor
+        # set by the agent: the digest of the document being processed, which is
+        # what the invoice key is built from
+        self.source_id = ""
         self.item_text = ""
         self.anomalies: list[str] = []
         self.finished: str | None = None
@@ -176,4 +179,13 @@ class Tools:
             return self.flag_anomaly(args.get("note", ""))
         if tool == "finish":
             return self.finish(args.get("summary", ""))
+        if tool in ("request_payment", "cancel", "switch_plan"):
+            # Unattended money. The same executor the gate uses, so a payment
+            # that needed no human and one that did behave identically.
+            from . import payments
+            from .policy import Context
+            ctx = Context(cfg=self.cfg, ledger=self.ledger, known_tools=KNOWN_TOOLS)
+            record = {"tool": tool, "args": args, "source": self.source_id}
+            outcome = payments.settle(self.cfg, record, ctx, self.audit, self.ledger)
+            return outcome.as_record()
         return {"error": f"unknown tool {tool}"}

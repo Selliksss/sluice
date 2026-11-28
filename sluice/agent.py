@@ -72,6 +72,8 @@ class Agent:
         # same bill twice and it is one invoice, run next quarter's bill and it
         # is a different one.
         self.source_id = _digest(item_path)
+        self.tools.source_id = self.source_id
+        self.tool_errors: list[str] = []
         self.audit.write("source", digest=self.source_id, item=str(item_path))
 
         # deterministic checks first, so the agent starts from facts it did not
@@ -164,6 +166,13 @@ class Agent:
                 else:
                     out = self.tools.dispatch(name, args)
                     self.audit.write("tool_result", step=step, tool=name, result=out)
+                    if isinstance(out, dict) and out.get("error"):
+                        # A call that did nothing must not come back as a run
+                        # that succeeded, which is how a payment goes missing
+                        # quietly.
+                        self.tool_errors.append(f"{name}: {out['error']}")
+                        self.audit.write("tool_error", step=step, tool=name,
+                                         error=str(out["error"]))
 
                 messages.append(
                     {"role": "tool", "tool_call_id": call.get("id", ""),
@@ -173,6 +182,8 @@ class Agent:
             if self.tools.finished:
                 break
 
+        if self.tool_errors:
+            return self._result(f"run failed: {self.tool_errors[0]}")
         return self._result("run complete")
 
     def _result(self, status: str) -> dict:

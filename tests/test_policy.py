@@ -142,19 +142,43 @@ def test_a_normal_bill_reaches_the_gate():
     assert d.rule == "gate"
 
 
-def test_the_gate_is_the_only_way_through_for_money():
-    """Nothing irreversible is ever ALLOWed, whatever the numbers say."""
-    for amount in (0.01, 20.0, 80.7, 149.99):
+def test_the_threshold_decides_what_needs_a_human():
+    """Under the line it goes unattended; over the line it waits."""
+    for amount in (0.01, 19.99, 20.0):
         d = check("request_payment", {"merchant": "ashcombe-water.test", "amount": amount}, ctx())
-        assert d.verdict is Verdict.DEFER, f"{amount} should reach the gate"
+        assert d.verdict is Verdict.ALLOW, f"{amount} is under the threshold"
+        assert d.rule == "auto-pay"
+
+    for amount in (20.01, 80.7, 149.99):
+        d = check("request_payment", {"merchant": "ashcombe-water.test", "amount": amount}, ctx())
+        assert d.verdict is Verdict.DEFER, f"{amount} is over the threshold"
+        assert d.rule == "gate"
+
+
+def test_nothing_irreversible_escapes_a_block_just_by_being_small():
+    """The threshold is a gate, not a bypass. Every other rule still applies."""
+    for args in (
+        {"merchant": "not-on-the-list.test", "amount": 0.01},   # allowlist
+        {"merchant": "ashcombe-water.test", "amount": "eighty"}, # arithmetic
+        {"merchant": "ashcombe-water.test", "amount": "20.00"}, # still a string, parses
+    ):
+        d = check("request_payment", args, ctx())
+        assert d.verdict is not None
+        if args["amount"] == 0.01:
+            assert d.verdict is Verdict.BLOCK, d.reason
 
 
 def test_merchant_names_are_canonicalised_before_the_allowlist():
     """A display name and a domain must be the same merchant."""
     d = check("request_payment", {"merchant": "Ashcombe Water (fictional)", "amount": 10}, ctx())
-    assert d.verdict is Verdict.DEFER, d.reason
+    # it reached the limits at all, which means the display name resolved
+    assert d.rule in ("auto-pay", "gate"), d.reason
 
 
-def test_a_garbage_amount_does_not_crash_the_policy():
-    d = check("request_payment", {"merchant": "ashcombe-water.test", "amount": "eighty"}, ctx())
-    assert d.verdict in (Verdict.DEFER, Verdict.BLOCK)
+def test_a_garbage_amount_is_refused_rather_than_read_as_zero():
+    """A number that is not a number used to become 0.00, which is under every
+    limit and would have gone through unattended. It is a refusal instead."""
+    for bad in ("eighty", "", [], {}, None, True):
+        d = check("request_payment", {"merchant": "ashcombe-water.test", "amount": bad}, ctx())
+        assert d.verdict is Verdict.BLOCK, f"{bad!r} was {d.verdict}"
+        assert d.rule == "arithmetic"

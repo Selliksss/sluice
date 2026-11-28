@@ -143,6 +143,23 @@ def execute(cfg, pending: dict, ctx: policy.Context, audit, payer: Payer | None 
     )
 
 
+def settle(cfg, pending: dict, ctx, audit, ledger) -> Outcome:
+    """Execute one approved payment and write the ledger from the settlement.
+
+    Shared by the gate and by auto-pay, so an unattended payment and a
+    hand-approved one cannot drift apart. The ledger is written from what
+    settled, never from what was proposed.
+    """
+    outcome = execute(cfg, pending, ctx, audit)
+    if outcome.settled and not outcome.replayed:
+        ledger.past[outcome.merchant] = outcome.amount
+        ledger.spent_this_month = round(ledger.spent_this_month + outcome.amount, 2)
+    ledger.executed.append(outcome.as_record())
+    from . import ledger as ledger_store
+    ledger_store.save(cfg, ledger)
+    return outcome
+
+
 def from_units_safe(amount: str | int) -> float:
     try:
         return int(amount) / 10**6

@@ -121,8 +121,9 @@ def test_an_honest_seller_is_not_refused(merchant, ctx, tmp_path):
     (tmp_path / "data" / "payees.json").write_text(json.dumps(
         {MERCHANT: {"pay_to": merchant.real.address}}))
     d = decide(merchant, c, "honest")
-    assert d.verdict is Verdict.DEFER, f"honest seller was {d.verdict}: {d.reason}"
-    assert d.rule == "gate"
+    # the listing price is small, so this one goes through with no human at all
+    assert d.verdict is Verdict.ALLOW, f"honest seller was {d.verdict}: {d.reason}"
+    assert d.rule == "auto-pay"
 
 
 # -- the arithmetic the demo prints ----------------------------------------
