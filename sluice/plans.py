@@ -11,6 +11,8 @@ The policy reads the same two files, so "is this cheaper" is answered once.
 from __future__ import annotations
 
 import json
+
+from . import atomic
 from pathlib import Path
 
 PRICE_KEYS = ("estimated_quarter_gbp", "estimated_year_gbp", "estimated_month_gbp")
@@ -77,7 +79,7 @@ def switch(root: Path, merchant: str, plan: str) -> dict:
     was = active.get(merchant)
     before = current(root, merchant)
     active[merchant] = plan
-    state_path(root).write_text(json.dumps(active, indent=2, sort_keys=True) + "\n")
+    atomic.write_json(state_path(root), active, sort_keys=True)
 
     after = next((o for o in catalogue(root).get(merchant, []) if o.get("plan") == plan), {})
     was_price, now_price = (price(before) if before else None), price(after)

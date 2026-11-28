@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 
+from . import atomic
+
 from .policy import Ledger
 
 
@@ -29,9 +31,11 @@ def load(cfg) -> Ledger:
 
 
 def save(cfg, ledger: Ledger) -> None:
-    path(cfg).write_text(json.dumps({
+    # Atomic: an interrupted write used to truncate this file, and the next run
+    # then failed to parse the state it had written itself.
+    atomic.write_json(path(cfg), {
         "past": ledger.past,
         "spent_this_month": round(ledger.spent_this_month, 2),
         "pending": ledger.pending,
         "executed": ledger.executed,
-    }, indent=2) + "\n")
+    })

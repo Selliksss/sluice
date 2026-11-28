@@ -50,6 +50,17 @@ per-merchant cap, which makes the band between them empty: every permissible
 payment was unattended and everything else was refused, with no middle. Fixed:
 the threshold sits below the cap, and a test asserts that it does.
 
+**Ledger and plan-state writes were not atomic.** Both were truncated in place
+and rewritten, so a crash or a Ctrl-C mid-write left a half-written file - and
+the next run then failed to parse the state it had written itself. Fixed: both
+go through a temp file, `fsync`, and `os.replace`, and a test interrupts the
+write and asserts the previous contents survive.
+
+**A single provider 429 ended the run.** No retry, no per-item isolation, so one
+transient failure killed a `--watch` loop - which is a strange property for a
+program whose pitch is an unattended overnight run. Fixed: retried with a growing
+backoff, and only for the statuses that can succeed on a second attempt.
+
 ## What was found and deliberately not changed
 
 **Double-payment protection still depends on the seller honouring
@@ -67,13 +78,6 @@ broadcast.
 **`cancel` is unreachable.** It is classified irreversible but carries no amount,
 so the arithmetic rule refuses it before the gate. Nothing behind the gate would
 run anyway. Documented rather than quietly removed.
-
-**Ledger and plan-state writes are not atomic.** An interrupted write leaves a
-truncated JSON file. Low impact for a demo; the state is small and tracked so
-the damage is visible.
-
-**A provider 429 kills a `--watch` loop.** There is no retry and no per-item
-isolation, so one transient failure ends an unattended run.
 
 ## What was checked and found clean
 
@@ -93,8 +97,9 @@ isolation, so one transient failure ends an unattended run.
 - Signature verification on the seller side is real and compares the recovered
   address; the seller binds amount and payee to its own catalogue, so a client
   cannot widen its own authorisation.
-- 96 tests pass, including a `tests/test_security.py` that pins each fix above
-  so it cannot grow back.
+- 104 tests pass. `tests/test_security.py` pins each policy fix and
+  `tests/test_resilience.py` pins the two runtime ones, so none of them can
+  grow back unnoticed.
 
 ## Reproducing
 
