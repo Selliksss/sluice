@@ -35,6 +35,13 @@ paid, what was refused and by which rule, which plans moved and what that saves,
 and whether anything needed a person. A run that produces a list of tool calls
 has not produced a result; that is the difference this is meant to close.
 
+**The merchant remembers.** Its settled-invoice set lives in the process, keyed
+on the document, so running the same inbox twice on the same merchant shows the
+idempotency rather than a second set of charges: the second run settles nothing
+and the ledger does not move. Restart the merchant for a fresh run. That is not
+a quirk of the fixture, it is the thing being demonstrated, and it is worth
+watching once on purpose.
+
 ## What it decides on its own
 
 Finding a cheaper plan is only worth anything if the agent can take it. Sluice

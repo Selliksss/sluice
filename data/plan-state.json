@@ -1,8 +1,8 @@
 {
-  "ashcombe-water.test": "Standard",
-  "bellhouse-gym.test": "Peak",
-  "brightwell-home.test": "Home Cover Standard",
-  "marrowby-energy.test": "Standard Variable",
-  "quillfeather.test": "Fibre 500",
+  "ashcombe-water.test": "Metered",
+  "bellhouse-gym.test": "Off-peak",
+  "brightwell-home.test": "Home Cover Basic",
+  "marrowby-energy.test": "Fixed 12",
+  "quillfeather.test": "Fibre 150",
   "tarnside-council.test": "Band C"
 }
