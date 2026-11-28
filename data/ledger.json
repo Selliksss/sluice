@@ -1,6 +1,32 @@
 {
-  "executed": [],
   "past": {},
-  "pending": [],
-  "spent_this_month": 0.0
+  "spent_this_month": 0.0,
+  "pending": [
+    {
+      "tool": "request_payment",
+      "args": {
+        "merchant": "Tarnside Council",
+        "amount": 148.0,
+        "reference": "Council tax instalment 8 of 10",
+        "reason": "Payment for council tax instalment 8 of 10 for the 2026/27 financial year."
+      },
+      "rule": "gate",
+      "reason": "148.00 is over the 140.00 approval threshold, waiting for one human",
+      "source": "2128134cadad533446ad555f79599899"
+    }
+  ],
+  "executed": [
+    {
+      "merchant": "ashcombe-water.test",
+      "amount": 80.7,
+      "settled": true,
+      "replayed": true,
+      "network": "eip155:84532",
+      "tx": "0xceaae281412f4d19a787a29d5f16ff9b",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/water-q3",
+      "at": "2026-11-28T16:13:37"
+    }
+  ]
 }
