@@ -1,6 +1,158 @@
 {
-  "past": {},
-  "spent_this_month": 0.0,
-  "pending": [],
-  "executed": []
+  "past": {
+    "ashcombe-water.test": 80.7,
+    "marrowby-energy.test": 109.35,
+    "brightwell-home.test": 26.0,
+    "quillfeather.test": 41.99,
+    "bellhouse-gym.test": 34.5
+  },
+  "spent_this_month": 292.54,
+  "pending": [
+    {
+      "tool": "request_payment",
+      "args": {
+        "merchant": "Tarnside Council",
+        "amount": 148.0,
+        "reference": "Instalment 8 of 10",
+        "reason": "Council tax instalment due"
+      },
+      "rule": "gate",
+      "reason": "148.00 is over the 140.00 approval threshold, waiting for one human",
+      "source": "2128134cadad533446ad555f79599899"
+    },
+    {
+      "tool": "request_payment",
+      "args": {
+        "merchant": "Tarnside Council",
+        "amount": 148.0,
+        "reference": "Council tax instalment 8 of 10",
+        "reason": "Payment for council tax instalment due 1 Dec 2026"
+      },
+      "rule": "gate",
+      "reason": "148.00 is over the 140.00 approval threshold, waiting for one human",
+      "source": "2128134cadad533446ad555f79599899"
+    }
+  ],
+  "executed": [
+    {
+      "merchant": "ashcombe-water.test",
+      "amount": 80.7,
+      "settled": true,
+      "replayed": true,
+      "network": "eip155:84532",
+      "tx": "0xaf0740c242a84a5ca0f9987e95f56967",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/water-q3",
+      "at": "2026-11-28T14:08:15"
+    },
+    {
+      "merchant": "marrowby-energy.test",
+      "amount": 109.35,
+      "settled": true,
+      "replayed": true,
+      "network": "eip155:84532",
+      "tx": "0xd9ddfad8c040468aae0ced874f51c4b2",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/energy-m11",
+      "at": "2026-11-28T14:08:31"
+    },
+    {
+      "merchant": "brightwell-home.test",
+      "amount": 26.0,
+      "settled": true,
+      "replayed": true,
+      "network": "eip155:84532",
+      "tx": "0xdf9b8062ff4e48ddba61a149a0223a99",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/home-cover-m4",
+      "at": "2026-11-28T14:08:51"
+    },
+    {
+      "merchant": "quillfeather.test",
+      "amount": 41.99,
+      "settled": true,
+      "replayed": true,
+      "network": "eip155:84532",
+      "tx": "0x95628a77b35145418490d439491dcb72",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/fibre-500-m4",
+      "at": "2026-11-28T14:09:06"
+    },
+    {
+      "merchant": "bellhouse-gym.test",
+      "amount": 34.5,
+      "settled": true,
+      "replayed": true,
+      "network": "eip155:84532",
+      "tx": "0x8a82139b0c6d43779a0bbfbbf3cff91b",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/membership-m11",
+      "at": "2026-11-28T14:09:41"
+    },
+    {
+      "merchant": "ashcombe-water.test",
+      "amount": 80.7,
+      "settled": true,
+      "replayed": false,
+      "network": "eip155:84532",
+      "tx": "0x6d940eb7bb96446cbaecf763c5dc4751",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/water-q3",
+      "at": "2026-11-28T14:11:51"
+    },
+    {
+      "merchant": "marrowby-energy.test",
+      "amount": 109.35,
+      "settled": true,
+      "replayed": false,
+      "network": "eip155:84532",
+      "tx": "0x6aafd5e55a0f44cc99d972ca002d701b",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/energy-m11",
+      "at": "2026-11-28T14:12:07"
+    },
+    {
+      "merchant": "brightwell-home.test",
+      "amount": 26.0,
+      "settled": true,
+      "replayed": false,
+      "network": "eip155:84532",
+      "tx": "0xc7ad491de5f34f128bc1c4de4f52bebb",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/home-cover-m4",
+      "at": "2026-11-28T14:12:23"
+    },
+    {
+      "merchant": "quillfeather.test",
+      "amount": 41.99,
+      "settled": true,
+      "replayed": false,
+      "network": "eip155:84532",
+      "tx": "0x4485536b118540758714743b1dd3b29f",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/fibre-500-m4",
+      "at": "2026-11-28T14:12:40"
+    },
+    {
+      "merchant": "bellhouse-gym.test",
+      "amount": 34.5,
+      "settled": true,
+      "replayed": false,
+      "network": "eip155:84532",
+      "tx": "0xb751dc3cc982450280857b7055b3e6a4",
+      "rule": null,
+      "reason": "",
+      "endpoint": "http://127.0.0.1:8406/pay/membership-m11",
+      "at": "2026-11-28T14:13:07"
+    }
+  ]
 }

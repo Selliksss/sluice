@@ -15,11 +15,18 @@ race:
 
 demo:
 	python scripts/make_inbox.py
+	@pkill -f "sluice.run --paywall" 2>/dev/null || true
+	@sleep 1
 	@python -m sluice.run --paywall 8406 & echo $$! > /tmp/sluice-merchant.pid
 	@sleep 2
 	@python -m sluice.run --inbox inbox/clean || true
 	@python -m sluice.run --report 10
 	@kill `cat /tmp/sluice-merchant.pid` 2>/dev/null || true
+
+# `make demo` twice is meant to show the same thing twice. The merchant keeps its
+# settled-invoice set in memory, so a second run against a merchant that is still
+# up settles nothing and the ledger does not move. That is idempotency working,
+# but it looks like a broken demo, so the merchant is always restarted above.
 
 clean:
 	python scripts/make_inbox.py
