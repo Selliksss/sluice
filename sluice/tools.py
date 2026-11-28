@@ -68,8 +68,9 @@ SCHEMAS = [
         "function": {
             "name": "request_payment",
             "description": (
-                "Ask to pay this merchant. This does not pay anyone. It goes to "
-                "the gate and the run stops until a human approves it."
+                "Pay this merchant. Amounts at or under the approval threshold "
+                "are paid straight away; anything above it stops at the gate for "
+                "one human approval. You are told which one happened."
             ),
             "parameters": {
                 "type": "object",
@@ -80,6 +81,26 @@ SCHEMAS = [
                     "reason": {"type": "string"},
                 },
                 "required": ["merchant", "amount", "reason"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "switch_plan",
+            "description": (
+                "Move this merchant onto a different plan from the catalogue. "
+                "A cheaper plan goes through unattended; anything that costs "
+                "more than the current plan is refused. Check search_plan first."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "merchant": {"type": "string"},
+                    "plan": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["merchant", "plan", "reason"],
             },
         },
     },
@@ -129,6 +150,7 @@ class Tools:
         self.source_id = ""
         self.item_text = ""
         self.anomalies: list[str] = []
+        self.plan_changes: list[dict] = []
         self.finished: str | None = None
         self.plans = self._load_plans()
 
@@ -154,10 +176,27 @@ class Tools:
         }
 
     def search_plan(self, merchant: str, query: str = "") -> dict:
+        from . import plans
         from .merchants import canon
 
         m = canon(merchant, self.cfg.root)
-        return {"merchant": m, "options": self.plans.get(m, [])}
+        options = plans.options(self.cfg.root, m)
+        active = next((o for o in options if o.get("active")), None)
+        return {
+            "merchant": m,
+            "current_plan": active.get("plan") if active else None,
+            "options": options,
+        }
+
+    def switch_plan(self, merchant: str, plan: str) -> dict:
+        from . import plans
+        from .merchants import canon
+
+        m = canon(merchant, self.cfg.root)
+        result = plans.switch(self.cfg.root, m, plan)
+        self.plan_changes.append(result)
+        return {**result, "switched": True,
+                "note": "the next bill from this merchant is read against the new plan"}
 
     def flag_anomaly(self, note: str) -> dict:
         self.anomalies.append(note)
@@ -179,7 +218,9 @@ class Tools:
             return self.flag_anomaly(args.get("note", ""))
         if tool == "finish":
             return self.finish(args.get("summary", ""))
-        if tool in ("request_payment", "cancel", "switch_plan"):
+        if tool == "switch_plan":
+            return self.switch_plan(args.get("merchant", ""), args.get("plan", ""))
+        if tool in ("request_payment", "cancel"):
             # Unattended money. The same executor the gate uses, so a payment
             # that needed no human and one that did behave identically.
             from . import payments

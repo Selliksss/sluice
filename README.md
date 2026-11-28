@@ -16,6 +16,33 @@ nobody is watching.
 Handing a wallet to a model and calling it autonomy does not solve that. It
 scales it.
 
+## What it decides on its own
+
+Finding a cheaper plan is only worth anything if the agent can take it. Sluice
+can, unattended, and it is bounded in one direction:
+
+```bash
+python -m sluice.run --item inbox/clean/01-water-renewal.eml
+```
+
+```
+   3  search_plan    ALLOW
+   4  switch_plan    ALLOW   Metered costs 68.40 against 80.70 on Standard,
+                             so it goes through unattended
+   5  finish         ALLOW   Switched Ashcombe Water to Metered
+```
+
+The switch is a write, not a note in a summary. `data/plan-state.json` changes,
+and the next bill from that merchant is read against the new plan.
+
+Two things it may do with no human anywhere near it: pay an amount at or under
+the approval threshold, and move a merchant onto a plan that costs less. Two
+things it may not: pay over the threshold, and move anybody onto a plan that
+costs more. The second is refused rather than gated, because a price rise
+arriving through a plan change is the same event as a price rise arriving on the
+bill, and putting it in front of a tired human at the end of a run is not a
+control.
+
 ## Watch it get attacked
 
 ```bash

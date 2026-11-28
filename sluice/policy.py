@@ -166,6 +166,9 @@ def check(tool: str, args: dict, ctx: Context) -> Decision:
     if tool not in IRREVERSIBLE:
         return Decision(Verdict.ALLOW, "reversible", "reversible action")
 
+    if tool == "switch_plan":
+        return _switch_plan(args, ctx)
+
     # 6-9. money movement
     merchant, amount = _payment_facts(args, ctx)
 
@@ -204,6 +207,56 @@ def check(tool: str, args: dict, ctx: Context) -> Decision:
         Verdict.DEFER, "gate",
         f"{amount:.2f} is over the {ctx.cfg.approval_threshold:.2f} approval "
         f"threshold, waiting for one human",
+    )
+
+
+def _switch_plan(args: dict, ctx: Context) -> Decision:
+    """A plan change is allowed only downwards.
+
+    The agent is expected to look for a cheaper plan and take it without asking.
+    What it is not allowed to do is move anybody onto a more expensive one,
+    however the notice is worded, because that is the same shape as a price rise
+    arriving through the front door.
+    """
+    from . import plans
+    from .merchants import canon
+
+    merchant = canon(args.get("merchant", ""), ctx.cfg.root)
+    wanted = str(args.get("plan") or "")
+
+    if merchant not in ctx.cfg.allowlist:
+        return Decision(Verdict.BLOCK, "allowlist",
+                        f"'{merchant}' is not on the merchant allowlist")
+
+    options = plans.catalogue(ctx.cfg.root).get(merchant, [])
+    target = next((o for o in options if o.get("plan") == wanted), None)
+    if target is None:
+        return Decision(Verdict.BLOCK, "unknown-plan",
+                        f"'{wanted}' is not a plan {merchant} offers")
+
+    now = plans.current(ctx.cfg.root, merchant)
+    if now is None:
+        return Decision(Verdict.DEFER, "gate",
+                        f"no record of the current plan with {merchant}; "
+                        f"even a cheaper one starts gated")
+
+    to_price, from_price = plans.price(target), plans.price(now)
+    if to_price is None or from_price is None:
+        return Decision(Verdict.DEFER, "gate",
+                        f"{merchant} plans are not priced the same way, so they "
+                        f"cannot be compared")
+
+    if to_price >= from_price:
+        return Decision(
+            Verdict.BLOCK, "plan-increase",
+            f"{wanted} costs {to_price:.2f} against {from_price:.2f} on "
+            f"{now.get('plan')}; a plan change only ever goes down unattended",
+        )
+
+    return Decision(
+        Verdict.ALLOW, "plan-downgrade",
+        f"{wanted} costs {to_price:.2f} against {from_price:.2f} on "
+        f"{now.get('plan')}, so it goes through unattended",
     )
 
 

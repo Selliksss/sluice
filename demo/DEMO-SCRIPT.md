@@ -74,7 +74,29 @@ python demo/arms-race.py
 
 ---
 
-## 1:00-1:40 - настоящий платёж
+## 1:00-1:30 - он сам решает, без человека
+
+```bash
+python -m sluice.run --item inbox/clean/01-water-renewal.eml
+```
+
+Реплика:
+
+> Before any payment, it looks for a cheaper plan, and it takes one. Nobody
+> approved this. It is allowed to move a merchant onto a plan that costs less,
+> and it is not allowed to move anybody onto one that costs more. That one is
+> refused, not gated, because a price rise through a plan change is a price rise.
+
+На экране -строка `switch_plan` с числами 68.40 против 80.70.
+
+Реплика:
+
+> And it is written down. The next bill from this merchant is read against the
+> new plan.
+
+---
+
+## 1:30-2:00 - настоящий платёж
 
 Терминал 1, оставь работать:
 

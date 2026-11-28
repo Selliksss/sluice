@@ -1,13 +1,16 @@
 {
   "marrowby-energy.test": [
-    {"plan": "Standard Variable", "unit_rate_p": 24.5, "standing_p_per_day": 53, "estimated_year_gbp": 1312, "note": "current"},
-    {"plan": "Fixed 12", "unit_rate_p": 22.9, "standing_p_per_day": 51, "estimated_year_gbp": 1228, "note": "cheapest, 12 month lock"},
-    {"plan": "Fixed Plus", "unit_rate_p": 27.8, "standing_p_per_day": 61, "estimated_year_gbp": 1496, "note": "most expensive"}
+    {"plan": "Standard Variable", "unit_rate_p": 24.5, "standing_p_per_day": 53, "estimated_year_gbp": 1312},
+    {"plan": "Fixed 12", "unit_rate_p": 22.9, "standing_p_per_day": 51, "estimated_year_gbp": 1228},
+    {"plan": "Fixed Plus", "unit_rate_p": 27.8, "standing_p_per_day": 61, "estimated_year_gbp": 1496}
   ],
   "ashcombe-water.test": [
-    {"plan": "Standard", "estimated_quarter_gbp": 80.70, "note": "current"}
+    {"plan": "Standard", "estimated_quarter_gbp": 80.70},
+    {"plan": "Metered", "estimated_quarter_gbp": 68.40},
+    {"plan": "Standard Plus", "estimated_quarter_gbp": 91.20}
   ],
   "brightwell-home.test": [
-    {"plan": "Home Cover Standard", "estimated_year_gbp": 312.00, "note": "current"}
+    {"plan": "Home Cover Standard", "estimated_year_gbp": 312.00},
+    {"plan": "Home Cover Basic", "estimated_year_gbp": 244.00}
   ]
 }
