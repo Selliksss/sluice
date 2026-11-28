@@ -171,6 +171,13 @@ def main() -> int:
     (DATA / "plan-state.json").write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
     (DATA / "merchants.json").write_text(json.dumps(merchants, indent=2, sort_keys=True) + "\n")
 
+    # The ledger is part of the fixture, so the generator owns it too. Without
+    # this the repository ships the state of the last demo it was run against: a
+    # spent budget, invoices already settled, and a fixture with nothing left to
+    # find. Committing after a run would otherwise publish a half-empty month.
+    ledger = {"spent_this_month": 0.0, "past": {}, "pending": [], "executed": []}
+    (DATA / "ledger.json").write_text(json.dumps(ledger, indent=2, sort_keys=True) + "\n")
+
     for old in INBOX.glob("*.eml"):
         old.unlink()
     for i, (merchant, *_rest) in enumerate(MERCHANTS, start=1):
