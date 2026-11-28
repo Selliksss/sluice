@@ -1,7 +1,32 @@
 {
   "ashcombe-water.test": {
-    "pay_to": "0x000000000000000000000000000000000000A5C0",
     "endpoint": "http://127.0.0.1:8406/pay/water-q3",
-    "note": "the only address this merchant is ever paid at"
+    "pay_to": "0x3ce1f0a4b6d27c8e5a90b1f4c7d2e8039a5b6c7d",
+    "price": 80.7
+  },
+  "bellhouse-gym.test": {
+    "endpoint": "http://127.0.0.1:8406/pay/membership-m11",
+    "pay_to": "0x2b4d7a0c3586e91b4f27a3d60e85c1b9a4d20f36",
+    "price": 34.5
+  },
+  "brightwell-home.test": {
+    "endpoint": "http://127.0.0.1:8406/pay/home-cover-m4",
+    "pay_to": "0xa4c7d2e8039a5b6c7d1f4e7a2b5c8d1063f9e2b4",
+    "price": 26.0
+  },
+  "marrowby-energy.test": {
+    "endpoint": "http://127.0.0.1:8406/pay/energy-m11",
+    "pay_to": "0x7b2d9e4f1a6c3085d7e2f9a4b1c6d3085e7f2a94",
+    "price": 109.35
+  },
+  "quillfeather.test": {
+    "endpoint": "http://127.0.0.1:8406/pay/fibre-500-m4",
+    "pay_to": "0xd1f4e7a2b5c8d1063f9e2b4d7a0c3586e91b4f27",
+    "price": 41.99
+  },
+  "tarnside-council.test": {
+    "endpoint": "http://127.0.0.1:8406/pay/council-tax-m11",
+    "pay_to": "0xf9e2b4d7a0c3586e91b4f27a3d60e85c1b9a4d20",
+    "price": 148.0
   }
 }

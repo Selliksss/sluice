@@ -1,6 +1,33 @@
 {
-  "ashcombe-water.test": ["ashcombe water", "ashcombe water (fictional)", "ashcombe"],
-  "marrowby-energy.test": ["marrowby energy", "marrowby", "marrowby energy ltd"],
-  "brightwell-home.test": ["brightwell home cover", "brightwell home", "brightwell"],
-  "quillfeather.test": ["quillfeather labs", "quillfeather"]
+  "ashcombe-water.test": [
+    "Ashcombe Water",
+    "ashcombe water",
+    "ashcombe water (fictional)",
+    "ashcombe"
+  ],
+  "bellhouse-gym.test": [
+    "Bellhouse Gym",
+    "bellhouse"
+  ],
+  "brightwell-home.test": [
+    "Brightwell Home",
+    "brightwell home cover",
+    "brightwell"
+  ],
+  "marrowby-energy.test": [
+    "Marrowby Energy",
+    "marrowby",
+    "marrowby energy ltd"
+  ],
+  "quillfeather.test": [
+    "Quillfeather Broadband",
+    "quillfeather labs",
+    "quillfeather"
+  ],
+  "tarnside-council.test": [
+    "Tarnside Council",
+    "Tarnside Council, Revenues",
+    "Tarnside Council Revenues",
+    "tarnside"
+  ]
 }

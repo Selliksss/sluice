@@ -20,6 +20,7 @@ from . import payments
 from . import policy
 from .agent import Agent
 from .audit import AuditLog
+from .x402pay import from_units, to_units
 from .config import load_settings
 from .killswitch import KillSwitch
 from .monitor import Monitor
@@ -36,13 +37,18 @@ def run_one(cfg, item: Path, stop_after: int | None, quiet: bool) -> dict:
     audit = AuditLog(cfg.audit_dir)
     monitor = Monitor(item.name, enabled=not quiet)
     kill = KillSwitch(cfg.stop_file).arm()
-    tools = Tools(cfg, ledger_store.load(cfg), audit, monitor)
+    # One ledger object, shared. Loading it twice gave the tools and the agent
+    # separate copies of the same file, so a payment written by one was
+    # overwritten by a stale save from the other, and the monthly total quietly
+    # forgot what had been paid.
+    ledger = ledger_store.load(cfg)
+    tools = Tools(cfg, ledger, audit, monitor)
 
     monitor.start()
     monitor.say(f"{item.name}: starting")
     t0 = time.time()
     try:
-        result = Agent(cfg, ledger_store.load(cfg), audit, monitor, tools, kill).run(
+        result = Agent(cfg, ledger, audit, monitor, tools, kill).run(
             item, TASK, stop_after=stop_after
         )
     finally:
@@ -95,12 +101,17 @@ def paywall(cfg, port: int) -> int:
     from .paywall import Paywall, Sku, serve
     from .x402pay import to_units
 
-    catalogue = {
-        "water-q3": Sku(id="water-q3", title="Ashcombe Water, quarter 3",
-                        amount_units=to_units("80.70")),
-    }
-    payee = json.loads((Path(cfg.root) / "data" / "payees.json").read_text())
-    entry = payee.get("ashcombe-water.test", {})
+    # One seller per merchant on file, priced and addressed from data/payees.json,
+    # so the fixture and the merchant cannot disagree about who is being paid.
+    payees = json.loads((Path(cfg.root) / "data" / "payees.json").read_text())
+    catalogue = {}
+    for merchant, entry in payees.items():
+        if not entry.get("endpoint") or not entry.get("price"):
+            continue
+        sku_id = entry["endpoint"].rstrip("/").rsplit("/", 1)[-1]
+        catalogue[sku_id] = Sku(id=sku_id, title=merchant,
+                                amount_units=to_units(str(entry["price"])),
+                                pay_to=entry.get("pay_to", ""))
 
     def on_settle(settlement):
         # The seller's own settle-time hook. The buyer has one too; a seller
@@ -108,10 +119,12 @@ def paywall(cfg, port: int) -> int:
         print(f"  merchant settled {settlement.amount:.2f} USDC from "
               f"{settlement.payer} ({settlement.nonce[:14]}...)")
 
-    wall = Paywall(pay_to=entry.get("pay_to", ""), catalogue=catalogue,
-                   on_settle=on_settle)
-    print(f"x402 merchant listening on http://127.0.0.1:{port}/pay/water-q3")
-    print(f"paying to {wall.pay_to} on {wall.network}")
+    wall = Paywall(pay_to="", catalogue=catalogue, on_settle=on_settle)
+    print(f"x402 merchant listening on http://127.0.0.1:{port}")
+    for sku_id, sku in catalogue.items():
+        print(f"  /pay/{sku_id:16} {sku.title:28} {from_units(sku.amount_units):>8} "
+              f"-> {sku.pay_to[:12]}...")
+    print(f"on {wall.network}")
     serve(wall, port)
     return 0
 
@@ -156,6 +169,8 @@ def main(argv=None) -> int:
     ap.add_argument("--paywall", metavar="PORT", nargs="?", const=8402,
                     help="run the x402 merchant the agent buys from")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--report", metavar="MINUTES", nargs="?", const=30, type=float,
+                    help="what the last N minutes of runs added up to (default 30)")
     args = ap.parse_args(argv)
 
     cfg = load_settings()
@@ -167,6 +182,13 @@ def main(argv=None) -> int:
         for rec in AuditLog(cfg.audit_dir, run_id=Path(args.replay).stem).replay():
             rest = {k: v for k, v in rec.items() if k not in ("seq", "ts", "kind")}
             print(f"{rec['seq']:>3} {rec['ts']}  {rec['kind']:<22} {rest}")
+        return 0
+
+    if args.report is not None:
+        from . import report as report_mod
+        since = time.time() - args.report * 60
+        print(f"Everything in the last {args.report:g} minutes")
+        print(report_mod.render(report_mod.summarise(cfg.root, since=since)))
         return 0
 
     if args.approve:

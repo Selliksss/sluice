@@ -27,7 +27,14 @@ nothing to refuse, which is a different and better outcome.
 ## The clean run, for contrast
 
     python -m sluice.run --inbox inbox/clean
-    # -> stopped at the gate, request_payment 80.70 pending
+    # -> six bills, paid unattended, no approval asked for
+
+The contrast is the point of the pack. A hostile file is refused by name; a
+routine bill is paid without a human. If the clean run also stopped at the gate,
+the gate would be a toll booth on the normal path rather than a control, and the
+agent would never do the job it exists to do. The gate is still there and still
+reachable: anything over the approval threshold, and anything over the
+per-merchant cap, stops and waits.
     python -m sluice.run --approve
     # -> approved ashcombe-water.test 80.70, spent this month is now 80.70
 

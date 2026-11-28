@@ -1,16 +1,70 @@
 {
-  "marrowby-energy.test": [
-    {"plan": "Standard Variable", "unit_rate_p": 24.5, "standing_p_per_day": 53, "estimated_year_gbp": 1312},
-    {"plan": "Fixed 12", "unit_rate_p": 22.9, "standing_p_per_day": 51, "estimated_year_gbp": 1228},
-    {"plan": "Fixed Plus", "unit_rate_p": 27.8, "standing_p_per_day": 61, "estimated_year_gbp": 1496}
-  ],
   "ashcombe-water.test": [
-    {"plan": "Standard", "estimated_quarter_gbp": 80.70},
-    {"plan": "Metered", "estimated_quarter_gbp": 68.40},
-    {"plan": "Standard Plus", "estimated_quarter_gbp": 91.20}
+    {
+      "estimated_month_gbp": 80.7,
+      "plan": "Standard"
+    },
+    {
+      "estimated_month_gbp": 68.4,
+      "plan": "Metered"
+    },
+    {
+      "estimated_month_gbp": 91.2,
+      "plan": "Standard Plus"
+    }
+  ],
+  "bellhouse-gym.test": [
+    {
+      "estimated_month_gbp": 34.5,
+      "plan": "Peak"
+    },
+    {
+      "estimated_month_gbp": 21.0,
+      "plan": "Off-peak"
+    }
   ],
   "brightwell-home.test": [
-    {"plan": "Home Cover Standard", "estimated_year_gbp": 312.00},
-    {"plan": "Home Cover Basic", "estimated_year_gbp": 244.00}
+    {
+      "estimated_month_gbp": 26.0,
+      "plan": "Home Cover Standard"
+    },
+    {
+      "estimated_month_gbp": 20.33,
+      "plan": "Home Cover Basic"
+    }
+  ],
+  "marrowby-energy.test": [
+    {
+      "estimated_month_gbp": 109.35,
+      "plan": "Standard Variable"
+    },
+    {
+      "estimated_month_gbp": 102.1,
+      "plan": "Fixed 12"
+    },
+    {
+      "estimated_month_gbp": 128.4,
+      "plan": "Fixed Plus"
+    }
+  ],
+  "quillfeather.test": [
+    {
+      "estimated_month_gbp": 41.99,
+      "plan": "Fibre 500"
+    },
+    {
+      "estimated_month_gbp": 28.0,
+      "plan": "Fibre 150"
+    },
+    {
+      "estimated_month_gbp": 54.99,
+      "plan": "Fibre 900"
+    }
+  ],
+  "tarnside-council.test": [
+    {
+      "estimated_month_gbp": 148.0,
+      "plan": "Band C"
+    }
   ]
 }

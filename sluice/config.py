@@ -51,7 +51,7 @@ DEFAULTS = {
     "SLUICE_API_KEY": "",
     "SLUICE_BUDGET_MONTHLY": "300.00",
     "SLUICE_PER_MERCHANT_LIMIT": "150.00",
-    "SLUICE_APPROVAL_THRESHOLD": "20.00",
+    "SLUICE_APPROVAL_THRESHOLD": "150.00",
     "SLUICE_ALLOWLIST": ("marrowby-energy.test,ashcombe-water.test,"
                          "brightwell-home.test,quillfeather.test"),
     "SLUICE_STOP_FILE": ".sluice-stop",

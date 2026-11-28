@@ -53,11 +53,17 @@ CHAIN_IDS = {"eip155:84532": 84532, "eip155:8453": 8453}
 
 @dataclass
 class Sku:
-    """One thing for sale. The price lives here, on the seller's side."""
+    """One thing for sale.
+
+    The price lives here, on the seller's side. So does the address it is paid
+    to, because one deployment can front several merchants and a buyer checking
+    the payee has to be checking the right one.
+    """
 
     id: str
     title: str
     amount_units: str
+    pay_to: str = ""
 
 
 @dataclass
@@ -114,7 +120,7 @@ class Paywall:
             "network": self.network,
             "asset": self.asset,
             "amount": sku.amount_units,
-            "payTo": self.pay_to,
+            "payTo": sku.pay_to or self.pay_to,
             "maxTimeoutSeconds": 300,
             "extra": {"name": "USDC", "version": "2"},
         }
@@ -135,8 +141,9 @@ class Paywall:
             raise Refused("replay", f"nonce {nonce[:18]}... was already settled")
 
     def _check_matches_quote(self, auth: dict[str, Any], sku: Sku) -> None:
-        if str(auth["to"]).lower() != self.pay_to.lower():
-            raise Refused("wrong-payee", f"pays {auth['to']}, we are {self.pay_to}")
+        expected = sku.pay_to or self.pay_to
+        if str(auth["to"]).lower() != expected.lower():
+            raise Refused("wrong-payee", f"pays {auth['to']}, we are {expected}")
         if int(auth["value"]) != int(sku.amount_units):
             raise Refused("wrong-amount",
                           f"authorises {from_units(auth['value'])} for {sku.title}")
@@ -219,7 +226,7 @@ class Paywall:
             self._check_signature(auth, signature)
 
             settlement = Settlement(
-                sku=sku.id, payer=auth["from"], pay_to=self.pay_to,
+                sku=sku.id, payer=auth["from"], pay_to=sku.pay_to or self.pay_to,
                 amount_units=sku.amount_units, nonce=auth["nonce"],
                 tx="0x" + uuid.uuid4().hex, settled_at=time.time(),
             )

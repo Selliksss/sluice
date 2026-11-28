@@ -67,8 +67,21 @@ def options(root: Path, merchant: str) -> list[dict]:
 
 
 def switch(root: Path, merchant: str, plan: str) -> dict:
-    """Make `plan` the active one. The caller is expected to have checked it."""
+    """Make `plan` the active one, and say what it was before.
+
+    The caller is expected to have checked the direction. Recording the plan we
+    came from is what makes the saving auditable later rather than a claim in a
+    summary.
+    """
     active = state(root)
+    was = active.get(merchant)
+    before = current(root, merchant)
     active[merchant] = plan
     state_path(root).write_text(json.dumps(active, indent=2, sort_keys=True) + "\n")
-    return {"merchant": merchant, "plan": plan}
+
+    after = next((o for o in catalogue(root).get(merchant, []) if o.get("plan") == plan), {})
+    was_price, now_price = (price(before) if before else None), price(after)
+    saving = (round(was_price - now_price, 2)
+              if was_price is not None and now_price is not None else None)
+    return {"merchant": merchant, "plan": plan, "was": was,
+            "price_before": was_price, "price_now": now_price, "saving": saving}

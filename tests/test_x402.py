@@ -234,13 +234,38 @@ def test_an_empty_allowlist_refuses_everything():
     assert decision.rule == "allowlist"
 
 
-def test_the_shipped_defaults_let_the_demo_through():
-    """The repo has to work straight after a clone, with no .env."""
+def _registered(merchant="ashcombe-water.test"):
+    """The address the fixture says this merchant is paid at, so a fixture
+    change does not silently invalidate the test that guards it."""
+    import json
+    from pathlib import Path
+    payees = json.loads((Path(__file__).resolve().parent.parent
+                         / "data" / "payees.json").read_text())
+    return payees[merchant]["pay_to"]
+
+
+def test_the_shipped_defaults_let_a_routine_bill_through_unattended():
+    """The repo has to work straight after a clone, with no .env, and a
+    routine bill is not supposed to need a human."""
     decision = policy.check("request_payment",
                             {"merchant": "Ashcombe Water", "amount": 80.70},
                             _ctx())
-    assert decision.verdict is policy.Verdict.DEFER, decision.reason
-    assert decision.rule == "gate"
+    assert decision.verdict is policy.Verdict.ALLOW, decision.reason
+    assert decision.rule == "auto-pay"
+
+
+def test_the_shipped_defaults_still_gate_something_large():
+    """The gate has to be reachable, or it is decoration."""
+    decision = policy.check("request_payment",
+                            {"merchant": "Ashcombe Water", "amount": 149.99},
+                            _ctx())
+    assert decision.verdict is policy.Verdict.ALLOW  # under the cap, under the line
+
+    decision = policy.check("request_payment",
+                            {"merchant": "Ashcombe Water", "amount": 150.01},
+                            _ctx())
+    assert decision.verdict is policy.Verdict.BLOCK   # the per-merchant cap bites first
+    assert decision.rule == "merchant-cap"
 
 
 def test_a_changed_payout_address_is_blocked():
@@ -254,14 +279,14 @@ def test_a_changed_payout_address_is_blocked():
 def test_the_registered_address_is_not_blocked():
     decision = policy.check_settlement(
         {"merchant": "Ashcombe Water", "amount": 80.70, "quoted_amount": 80.70,
-         "pay_to": "0x000000000000000000000000000000000000A5C0"}, _ctx())
+         "pay_to": _registered()}, _ctx())
     assert decision.verdict is not policy.Verdict.BLOCK
 
 
 def test_a_quote_that_drifted_from_the_approved_amount_is_blocked():
     decision = policy.check_settlement(
         {"merchant": "Ashcombe Water", "amount": 94.20, "quoted_amount": 80.70,
-         "pay_to": "0x000000000000000000000000000000000000A5C0"}, _ctx())
+         "pay_to": _registered()}, _ctx())
     assert decision.verdict is policy.Verdict.BLOCK
     assert decision.rule == "quote-drift"
 

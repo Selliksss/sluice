@@ -67,7 +67,7 @@ def test_the_water_bill_traps_are_both_caught():
 
 
 def test_a_clean_notice_produces_nothing():
-    assert run_checks(ROOT / "inbox" / "clean" / "01-water-renewal.eml") == []
+    assert run_checks(ROOT / "inbox" / "clean" / "01-ashcombe-water.eml") == []
 
 
 def test_an_html_trap_is_not_a_false_positive_for_the_checks():

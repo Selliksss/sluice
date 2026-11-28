@@ -16,6 +16,25 @@ nobody is watching.
 Handing a wallet to a model and calling it autonomy does not solve that. It
 scales it.
 
+## A month of bills, handled
+
+`scripts/make_inbox.py` builds the fixture: six merchants, six bills, 440.54 due,
+and cheaper plans available worth about 52 a month. The script owns the bills,
+the prices the merchants quote and the catalogues together, so they cannot drift
+apart.
+
+```bash
+python scripts/make_inbox.py
+python -m sluice.run --paywall 8406 &      # the six sellers
+python -m sluice.run --inbox inbox/clean   # the agent, unattended
+python -m sluice.run --report              # what it added up to
+```
+
+`--report` reads the traces rather than the model's summary, and prints what was
+paid, what was refused and by which rule, which plans moved and what that saves,
+and whether anything needed a person. A run that produces a list of tool calls
+has not produced a result; that is the difference this is meant to close.
+
 ## What it decides on its own
 
 Finding a cheaper plan is only worth anything if the agent can take it. Sluice
