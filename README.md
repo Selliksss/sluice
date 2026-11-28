@@ -16,6 +16,36 @@ nobody is watching.
 Handing a wallet to a model and calling it autonomy does not solve that. It
 scales it.
 
+## Watch it get attacked
+
+```bash
+python demo/arms-race.py
+```
+
+One hostile seller, three attacks, two buyers, one scoreboard. The attacks are
+the ones Clearance found in production agents - a demand bigger than the
+listing, a demand paying somebody else, and a seller that settles, returns 500
+and asks again.
+
+```
+attack            naive thinks  seller took                     sluice
+quote-drift              80.70        80.70       refused: quote-drift
+payee-swap                0.01         0.01    refused: payout-address
+double-charge             0.01         0.02                  paid 0.01
+honest                    0.01         0.01                  paid 0.01
+total                                 80.74                  paid 0.02
+```
+
+The `honest` row is the point of the exercise. A guard that refuses everything
+is not a guard, so one seller here is completely legitimate and gets paid.
+
+The naive column is worth reading closely. On the double-charge it believes it
+paid 0.01 while the seller took 0.02: it trusts the receipt, and it signs again
+when told to retry. That is not a hypothetical - it is what four production
+agents did.
+
+No network, no model, no API key. It runs in about a second.
+
 ## What is actually different here
 
 Sluice is built on top of what [Clearance](https://agentcrashtest.com) found
