@@ -92,9 +92,13 @@ def colour(line):
     return INK
 
 
-def panel(lines, command, pad=58, chrome=76):
-    """Render terminal text, wrapping long lines and fitting the font to the screen."""
-    body_h = H - chrome - 2 * pad
+def panel(lines, command, pad=58, chrome=76, caption_zone=280):
+    """Render terminal text, wrapping long lines and fitting the font to the screen.
+
+    caption_zone keeps the text clear of the caption bar, which is overlaid at the
+    bottom of the frame; without it the last lines sit underneath the captions.
+    """
+    body_h = H - chrome - 2 * pad - caption_zone
     f = mono(28)
     lead = int(28 * 1.42)
     wrapped: list[str] = []
@@ -134,7 +138,7 @@ def caption_png(text, name):
     block = lead * len(lines) + 60
     img = Image.new("RGBA", (W, block), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([150, 0, W - 150, block], radius=18, fill=(0, 9, 38, 210))
+    d.rounded_rectangle([150, 0, W - 150, block], radius=18, fill=(0, 9, 38, 255))
     y = 30
     for ln in lines:
         tw = d.textlength(ln, font=f)
@@ -220,8 +224,11 @@ def main():
         fc = ["[0]scale=1920:1080,setsar=1[base]"]
         prev, t = "base", 0
         for i, dur in enumerate(durs):
-            fc.append(f"[{i+1}]format=rgba,fade=t=in:st=0:d=0.35:alpha=1,"
-                      f"fade=t=out:st={max(dur-0.4, 0.1):.2f}:d=0.35:alpha=1[c{i}]")
+            # fades are in SEGMENT time: the caption image is looped over the whole
+            # segment, so fading on its own duration would blank it before its window
+            fc.append(f"[{i+1}]format=rgba,"
+                      f"fade=t=in:st={t:.2f}:d=0.35:alpha=1,"
+                      f"fade=t=out:st={max(t + dur - 0.4, t + 0.1):.2f}:d=0.35:alpha=1[c{i}]")
             fc.append(f"[{prev}][c{i}]overlay=0:H-h-90:"
                       f"enable='between(t,{t},{t+dur})'[v{i}]")
             prev, t = f"v{i}", t + dur
