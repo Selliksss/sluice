@@ -54,13 +54,34 @@ def read_trace(path: Path) -> dict:
             "refusals": refusals, "switches": switches, "errors": errors}
 
 
+def collapse_switches(switches: list[dict]) -> list[dict]:
+    """One row per merchant: the net move from its original plan to its current one.
+
+    A merchant can be switched more than once inside the report window, because a
+    re-run replays the same bill. Counting every record would double the reported
+    saving, so the first plan seen and the last plan reached are what get priced.
+    """
+    by_merchant: dict[str, dict] = {}
+    for s in switches:
+        merchant = s.get("merchant", "")
+        if merchant not in by_merchant:
+            by_merchant[merchant] = dict(s)
+            continue
+        first = by_merchant[merchant]
+        first["plan"] = s.get("plan", first.get("plan"))
+        first["price_now"] = s.get("price_now", first.get("price_now"))
+        first["saving"] = round((first.get("price_before") or 0.0)
+                                - (s.get("price_now") or 0.0), 2)
+    return list(by_merchant.values())
+
+
 def summarise(root: Path, since: float | None = None) -> dict:
     runs = [read_trace(p) for p in _traces(root, since)]
 
     paid = [p for r in runs for p in r["payments"] if p["settled"] and not p["replayed"]]
     replayed = [p for r in runs for p in r["payments"] if p["replayed"]]
     not_paid = [p for r in runs for p in r["payments"] if not p["settled"]]
-    switches = [s for r in runs for s in r["switches"]]
+    switches = collapse_switches([s for r in runs for s in r["switches"]])
 
     return {
         "items": len(runs),

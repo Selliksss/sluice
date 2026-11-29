@@ -21,3 +21,6 @@ audit/*.jsonl
 !audit/run-20261128T014931.jsonl
 !audit/run-20261128T014940.jsonl
 tests/last-run.json
+
+# Demo build artifacts (video, rendered panels, captions)
+demo/out/
