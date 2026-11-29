@@ -116,14 +116,14 @@ def main():
         [5, 9, 9, 12, 10]))
 
     parts.append(live_segment(
-        "s3-plan", 6.0, 11.0, 9.0,
+        "s3-plan", 5.0, 11.0, 9.0,
         ["A renewal notice arrives. Nobody approves what happens next.",
          "It finds a cheaper plan, switches the merchant onto it, and pays the bill - all unattended, because the amount is under the approval line.",
          "Watch the tool calls land one by one. That is the agent working, not a recording of a result."],
         [7, 8, 5]))
 
     parts.append(live_segment(
-        "s4-gate", 17.0, 17.0, 13.0,
+        "s4-gate", 17.5, 8.0, 14.5,
         ["Same agent, one council instalment.",
          "A hundred and forty-eight, over the hundred and forty approval line, so it stopped and waited for a person.",
          "That line is a function in the code, not an instruction to the model. The agent cannot talk its way past it and it cannot raise it.",
