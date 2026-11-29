@@ -113,14 +113,14 @@ def main():
          "Watch the last attack. The seller says only part of it landed and asks for the remainder. Same address, different amount.",
          "The naive buyer pays. The wallet guard pays too, and not because it is badly written. To a rule in front of the signature that is an ordinary, in-cap, first-time payment. There is nothing to match it against.",
          "Those two disagree on exactly one row, and it is architectural. The guard cannot be tuned into catching it, because the rule runs before the thing that knows."],
-        [5, 9, 9, 12, 10]))
+        [5, 12, 9, 14, 10]))
 
     parts.append(live_segment(
-        "s3-plan", 5.0, 11.0, 9.0,
+        "s3-plan", 5.0, 11.0, 11.0,
         ["A renewal notice arrives. Nobody approves what happens next.",
          "It finds a cheaper plan, switches the merchant onto it, and pays the bill - all unattended, because the amount is under the approval line.",
          "Watch the tool calls land one by one. That is the agent working, not a recording of a result."],
-        [7, 8, 5]))
+        [7, 8, 7]))
 
     parts.append(live_segment(
         "s4-gate", 17.5, 8.0, 14.5,
@@ -128,7 +128,7 @@ def main():
          "A hundred and forty-eight, over the hundred and forty approval line, so it stopped and waited for a person.",
          "That line is a function in the code, not an instruction to the model. The agent cannot talk its way past it and it cannot raise it.",
          "Below the line it acts alone. Above it there is a human."],
-        [4, 9, 9, 8]))
+        [4, 6, 8, 4.5]))
 
     parts.append(still_segment(
         "s5-repeat", "$ python -m sluice.run --report 10", "04-report.txt",
@@ -142,7 +142,7 @@ def main():
         ["Three reviewers went over this repo and found seven real defects, two of them mine and one on the money path.",
          "They are published, with what was fixed and what was deliberately left alone.",
          "Guardrails, monitoring, kill switch, audit. All four in code. Traces and tests are in the repo."],
-        [10, 7, 8]))
+        [10, 7, 8.5]))
 
     lst = WORK / "list-live.txt"
     lst.write_text("".join(f"file '{p}'\n" for p in parts))
@@ -150,7 +150,24 @@ def main():
     run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0",
          "-i", str(lst), "-c", "copy", str(silent)])
 
-    if MUSIC.exists():
+    voice = OUT / "voice-track.wav"
+
+    if MUSIC.exists() and voice.exists():
+        dur = float(subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=nw=1:nk=1", str(silent)],
+            capture_output=True, text=True).stdout.strip())
+        run(["ffmpeg", "-v", "error", "-y", "-i", str(silent),
+             "-stream_loop", "-1", "-i", str(MUSIC), "-i", str(voice),
+             "-filter_complex",
+             f"[1:a]atrim=0:{dur},afade=t=out:st={max(dur-2.5,0):.2f}:d=2.5,"
+             f"volume=0.12[m];"
+             f"[2:a]volume=2.6,apad[v];"
+             f"[m][v]amix=inputs=2:duration=first:normalize=0[a]",
+             "-map", "0:v", "-map", "[a]",
+             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+             "-shortest", str(FINAL)])
+    elif MUSIC.exists():
         dur = float(subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration",
              "-of", "default=nw=1:nk=1", str(silent)],
