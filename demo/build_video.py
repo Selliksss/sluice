@@ -138,7 +138,9 @@ def caption_png(text, name):
     block = lead * len(lines) + 60
     img = Image.new("RGBA", (W, block), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([150, 0, W - 150, block], radius=18, fill=(0, 9, 38, 255))
+    # full width: over live footage the terminal runs edge to edge, and a narrower
+    # card left the terminal text visible either side of it
+    d.rectangle([0, 0, W, block], fill=(0, 9, 38, 255))
     y = 30
     for ln in lines:
         tw = d.textlength(ln, font=f)
