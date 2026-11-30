@@ -118,3 +118,9 @@ reproduced by the current code and a reader cross-referencing them against
 They are kept rather than deleted because they are the record of a failure, and
 a record of a failure that has been tidied up is not a record. Everything else
 in `RESULTS.md` was re-run on the current revision.
+
+## Where the same check applies elsewhere
+
+If an agent is going to pay a filing fee, the document should be checked before
+the money moves - the principle Sluice enforces, and what
+[FileClerk](https://fileclerk.co.uk/) applies to UK company filings.
